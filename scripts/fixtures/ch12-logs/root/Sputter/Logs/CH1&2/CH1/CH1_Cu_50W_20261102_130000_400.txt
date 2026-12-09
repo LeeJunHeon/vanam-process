@@ -1,0 +1,11 @@
+# ==== Sputter Run ====
+# started_at = 2026-11-02T13:00:00.403000
+# chamber = CH1
+# process_name = Cu 50W
+# origin = ui
+# time_min = 10.00
+# ============================
+[2026-11-02 13:00:00] [CH1:Process] [ERROR] 공정 시작 실패: DC Pulse 연결 실패(E512)
+[2026-11-02 13:00:01] [CH1:Process] ❌ 공정 실패 — 사유 DEVICE_CONNECT_FAILED
+[2026-11-02 13:00:01] [CH1:Logger] FAIL: 정리 순서 끝
+# ==== END ====

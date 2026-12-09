@@ -1,0 +1,383 @@
+// 챔버12 v1 로그 파일(NAS) 읽기 — 폴더·파일 읽기, 캐시, 상태(폴더 없음·권한 없음·읽는 중 깨짐), 목록·상세 내용.
+// 뿌리: 환경 변수 CH12_LOG_ROOT(기본 /data/vanam_sputter — 배포는 NAS /volume1/VanaM_Sputter 를 읽기 전용으로 붙인다).
+//   상세   Sputter/Logs/CH1&2/CH1 · CH2 (*.txt) · Plasma_Cleaning (PC_*.log)
+//   전체 요약 Sputter/Calib/Database/Ch{n}_log.csv
+//   성공 요약 Process_log/CH{n}.xlsx('Main Process'·'Plasma Cleaning')
+// 캐시: 폴더 목록은 폴더 수정 시각이 같고 60 s 안이면 그대로(파일마다 stat 하지 않는다 — 이름의 시각으로 정렬).
+//   CSV·엑셀·점 이름 파일 구간은 파일 수정 시각·크기가 같으면 그대로. 읽다가 깨지면(복사 중 등) 직전 정상 값을 쓰고 상태에 '깨짐'을 남긴다.
+// 경로: 상세 파일은 id 모양(core.parseId)을 보고, 그 폴더 목록에 실제로 있는 이름만 연다(경로 탈출 차단).
+import { createReadStream, promises as fsp } from "node:fs";
+import path from "node:path";
+import readExcelFile from "read-excel-file/node";
+import {
+  coreOf, csvTable, filterCheck, matchMain, matchPc, matchSummary, newestFirst, pageOf, parseId, parseNames, passes, segmentFiles,
+  segmentsOf, sheetTable, wallText, type Column, type Core, type DetailFile, type Filter, type Segment, type Src, type SumRow, type Table, type View,
+} from "./core";
+
+export const DEFAULT_ROOT = "/data/vanam_sputter";
+export const MAX_TEXT = 2 * 1024 * 1024;
+const LIST_TTL_MS = 60_000;
+
+export function rootDir(): string {
+  return path.resolve(process.env.CH12_LOG_ROOT || DEFAULT_ROOT);
+}
+const DETAIL_DIR: Record<Src, string[]> = {
+  ch1: ["Sputter", "Logs", "CH1&2", "CH1"], ch2: ["Sputter", "Logs", "CH1&2", "CH2"], pc: ["Sputter", "Logs", "CH1&2", "Plasma_Cleaning"],
+};
+export const relCsv = (ch: 1 | 2) => path.join("Sputter", "Calib", "Database", `Ch${ch}_log.csv`);
+export const relXlsx = (ch: 1 | 2) => path.join("Process_log", `CH${ch}.xlsx`);
+export const relDir = (src: Src) => path.join(...DETAIL_DIR[src]);
+
+// ───────── 파일 읽기(시험에서 바꿔 끼운다 — 권한 없음 등) ─────────
+export type Io = {
+  readdir(p: string): Promise<string[]>;
+  stat(p: string): Promise<{ mtimeMs: number; size: number; isDirectory(): boolean }>;
+  readFile(p: string): Promise<Buffer>;
+  readRange(p: string, start: number, end: number): Promise<Buffer>;
+  realpath(p: string): Promise<string>;
+};
+const realIo: Io = {
+  readdir: (p) => fsp.readdir(p),
+  stat: (p) => fsp.stat(p),
+  readFile: (p) => fsp.readFile(p),
+  realpath: (p) => fsp.realpath(p),
+  async readRange(p, start, end) {
+    const fh = await fsp.open(p, "r");
+    try {
+      const buf = Buffer.alloc(Math.max(0, end - start));
+      let off = 0;
+      while (off < buf.length) {
+        const { bytesRead } = await fh.read(buf, off, buf.length - off, start + off);
+        if (!bytesRead) break;
+        off += bytesRead;
+      }
+      return buf.subarray(0, off);
+    } finally { await fh.close(); }
+  },
+};
+let io: Io = realIo;
+/** 시험용 — null 이면 실제 파일 읽기. 캐시도 비운다 */
+export function setIoForTest(x: Io | null): void { io = x ?? realIo; clearCaches(); }
+export function clearCaches(): void { fileCache.clear(); dirCache.clear(); inflight.clear(); segCache.clear(); }
+
+// ───────── 상태 ─────────
+export type State = "ok" | "missing" | "denied" | "broken" | "io";
+export type SourceStatus = {
+  key: string; label: string; path: string; state: State; message: string;
+  mtime: string | null; size: number | null; stale: boolean;
+};
+const errCode = (e: unknown) => (e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "");
+function classify(e: unknown, isDir: boolean): { state: State; message: string } {
+  const c = errCode(e);
+  if (c === "ENOENT" || c === "ENOTDIR") return { state: "missing", message: isDir ? "폴더 없음 — NAS 연결과 경로를 확인하세요" : "파일 없음" };
+  if (c === "EACCES" || c === "EPERM") return { state: "denied", message: "권한 없음 — 웹 서버가 NAS 폴더를 읽을 수 없습니다" };
+  return { state: "io", message: `읽기 실패${c ? `(${c})` : ""}` };
+}
+const okStatus = (key: string, label: string, rel: string, st?: { mtimeMs: number; size: number }): SourceStatus =>
+  ({ key, label, path: rel, state: "ok", message: "", mtime: st ? new Date(st.mtimeMs).toISOString() : null, size: st?.size ?? null, stale: false });
+
+// ───────── 캐시 ─────────
+type Cached = { mtimeMs: number; size: number; value: unknown; status: SourceStatus };
+const fileCache = new Map<string, Cached>();
+const dirCache = new Map<string, { mtimeMs: number; at: number; names: string[] }>();
+const inflight = new Map<string, Promise<unknown>>();
+
+function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const p = inflight.get(key) as Promise<T> | undefined;
+  if (p) return p;
+  const q = fn().finally(() => inflight.delete(key));
+  inflight.set(key, q);
+  return q;
+}
+
+/** 파일 하나를 읽어 parse — 수정 시각·크기가 같으면 캐시. 깨지면 직전 정상 값(stale) */
+async function cachedFile<T>(key: string, label: string, rel: string, parse: (buf: Buffer) => Promise<T> | T): Promise<{ value: T | null; status: SourceStatus }> {
+  const abs = path.join(rootDir(), rel);
+  return once(`f:${abs}`, async () => {
+    let st: { mtimeMs: number; size: number; isDirectory(): boolean };
+    try { st = await io.stat(abs); } catch (e) {
+      fileCache.delete(abs);
+      return { value: null, status: { ...okStatus(key, label, rel), ...classify(e, false) } };
+    }
+    const prev = fileCache.get(abs);
+    if (prev && prev.mtimeMs === st.mtimeMs && prev.size === st.size) return { value: prev.value as T | null, status: prev.status };
+    let buf: Buffer;
+    try { buf = await io.readFile(abs); } catch (e) {
+      return { value: null, status: { ...okStatus(key, label, rel, st), ...classify(e, false) } };
+    }
+    try {
+      const value = await parse(buf);
+      const status = okStatus(key, label, rel, st);
+      fileCache.set(abs, { mtimeMs: st.mtimeMs, size: st.size, value, status });
+      return { value, status };
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      const good = prev && prev.status.state === "ok" ? prev : prev?.status.stale ? prev : null;
+      const status: SourceStatus = { ...okStatus(key, label, rel, st), state: "broken", stale: !!good,
+        message: `읽는 중 깨짐(${why.slice(0, 120)})${good ? " — 직전 정상 값을 보입니다" : ""}` };
+      if (good) fileCache.set(abs, { mtimeMs: st.mtimeMs, size: st.size, value: good.value, status });
+      return { value: (good?.value as T) ?? null, status };
+    }
+  });
+}
+
+const utf8 = (buf: Buffer) => new TextDecoder("utf-8", { fatal: true }).decode(buf);
+
+/** 전체 요약 CSV */
+export function csvOf(ch: 1 | 2) {
+  return cachedFile(`csv${ch}`, `전체 요약 CH${ch}`, relCsv(ch), (b) => csvTable(utf8(b), ch));
+}
+
+type Book = { main: Table; pc: Table };
+/** 성공 요약 엑셀(두 시트) */
+export function xlsxOf(ch: 1 | 2) {
+  return cachedFile(`xlsx${ch}`, `성공 요약 CH${ch}`, relXlsx(ch), async (b): Promise<Book> => {
+    const sheets = await readExcelFile(b);
+    const pick = (name: string) => sheets.find((s) => s.sheet.trim() === name)?.data as unknown[][] | undefined;
+    const m = pick("Main Process"), p = pick("Plasma Cleaning");
+    if (!m && !p) throw new Error("'Main Process'·'Plasma Cleaning' 시트가 없음");
+    const empty: Table = { columns: [], rows: [] };
+    return { main: m ? sheetTable(m, ch, `m${ch}`) : empty, pc: p ? sheetTable(p, ch, `p${ch}`) : empty };
+  });
+}
+
+// ───────── 상세 파일 목록 ─────────
+async function listNames(src: Src): Promise<{ names: string[]; status: SourceStatus }> {
+  const rel = relDir(src), abs = path.join(rootDir(), rel);
+  const label = src === "pc" ? "상세 Plasma Cleaning" : `상세 ${src.toUpperCase()}`;
+  return once(`d:${abs}`, async () => {
+    let st: { mtimeMs: number; size: number; isDirectory(): boolean };
+    try {
+      st = await io.stat(abs);
+      if (!st.isDirectory()) return { names: [], status: { ...okStatus(`dir-${src}`, label, rel), state: "missing" as State, message: "폴더가 아님" } };
+    } catch (e) {
+      dirCache.delete(abs);
+      return { names: [], status: { ...okStatus(`dir-${src}`, label, rel), ...classify(e, true) } };
+    }
+    const c = dirCache.get(abs);
+    if (c && c.mtimeMs === st.mtimeMs && Date.now() - c.at < LIST_TTL_MS) return { names: c.names, status: okStatus(`dir-${src}`, label, rel, st) };
+    try {
+      const names = await io.readdir(abs);
+      dirCache.set(abs, { mtimeMs: st.mtimeMs, at: Date.now(), names });
+      return { names, status: okStatus(`dir-${src}`, label, rel, st) };
+    } catch (e) {
+      return { names: c?.names ?? [], status: { ...okStatus(`dir-${src}`, label, rel, st), ...classify(e, true), stale: !!c } };
+    }
+  });
+}
+
+type SegCache = { mtimeMs: number; size: number; segs: Segment[] };
+const segCache = new Map<string, SegCache>();
+
+/** 점 이름 파일 → 구간(수정 시각·크기 기준 캐시 — 이 파일만 stat) */
+async function segmentsFor(src: Src, file: string): Promise<{ segs: Segment[]; error: string | null }> {
+  const abs = path.join(rootDir(), relDir(src), file);
+  try {
+    const st = await io.stat(abs);
+    const c = segCache.get(abs);
+    if (c && c.mtimeMs === st.mtimeMs && c.size === st.size) return { segs: c.segs, error: null };
+    const segs = segmentsOf(await io.readFile(abs));
+    segCache.set(abs, { mtimeMs: st.mtimeMs, size: st.size, segs });
+    return { segs, error: null };
+  } catch (e) {
+    return { segs: segCache.get(abs)?.segs ?? [], error: classify(e, false).message };
+  }
+}
+
+/** 상세 파일(점 이름 구간 포함) — 시각 오름차순 */
+export async function detailFiles(src: Src): Promise<{ files: DetailFile[]; dotted: string[]; status: SourceStatus; notes: string[] }> {
+  const { names, status } = await listNames(src);
+  const { files, dotted } = parseNames(src, names);
+  const notes: string[] = [];
+  for (const f of dotted) {
+    const { segs, error } = await segmentsFor(src, f);
+    if (error) notes.push(`${f}: ${error}`);
+    files.push(...segmentFiles(src, f, segs));
+  }
+  files.sort((a, b) => (Number.isFinite(a.t) ? a.t : -Infinity) - (Number.isFinite(b.t) ? b.t : -Infinity) || a.id.localeCompare(b.id));
+  return { files, dotted, status, notes };
+}
+
+// ───────── 목록 ─────────
+export type FileRef = { id: string; file: string; seg: number | null; time: string };
+export type OutRow = { key: string; t: number; time: string; name: string; result: string; ch: 1 | 2; core: Core; values: string[]; file: FileRef | null; via?: string | null };
+export type ListResult = {
+  view: View; src: Src; columns: Column[]; rows: OutRow[]; total: number; page: number; pages: number; size: number;
+  sources: SourceStatus[]; notes: string[]; root: string;
+};
+const ref = (f: DetailFile | null | undefined): FileRef | null => (f ? { id: f.id, file: f.file, seg: f.seg, time: wallText(f.t, true) } : null);
+
+/** 두 엑셀의 같은 시트를 열 이름으로 합친다(앞에 '챔버' 열) */
+function mergeTables(parts: Table[]): Table {
+  const names: string[] = ["챔버"], meta = new Map<string, Column>([["챔버", { name: "챔버" }]]);
+  for (const t of parts) for (const c of t.columns) if (!meta.has(c.name)) { meta.set(c.name, c); names.push(c.name); }
+  const rows = parts.flatMap((t) => t.rows.map((r) => {
+    const byName = new Map(t.columns.map((c, i) => [c.name, r.values[i] ?? ""]));
+    return { ...r, values: names.map((n) => (n === "챔버" ? `CH${r.ch}` : byName.get(n) ?? "")) };
+  }));
+  return { columns: names.map((n) => meta.get(n)!), rows };
+}
+
+export async function listView(view: View, src: Src, f: Filter, page = 1, size = 50): Promise<ListResult | { error: string }> {
+  const bad = filterCheck(f);
+  if (bad) return { error: bad };
+  if (view === "all" && src === "pc") return { error: "전체 요약은 CH1·CH2 만" };
+  size = Math.min(200, Math.max(1, Math.floor(size) || 50));
+  const sources: SourceStatus[] = [];
+  const notes: string[] = [];
+  let table: Table = { columns: [], rows: [] };
+  let kind: "csv" | "main" | "pc" = "csv";
+  let match = new Map<string, DetailFile | null>();
+  const via = new Map<string, SumRow | null>();
+
+  const det = await detailFiles(src);
+  sources.push(det.status);
+  notes.push(...det.notes);
+  const ch = (src === "ch2" ? 2 : 1) as 1 | 2;
+
+  if (view === "all") {
+    const c = await csvOf(ch);
+    sources.push(c.status);
+    table = c.value ?? table;
+    match = matchSummary(table.rows, det.files);
+  } else if (view === "success" && src !== "pc") {
+    const [x, c] = await Promise.all([xlsxOf(ch), csvOf(ch)]);
+    sources.push(x.status, c.status);
+    table = x.value?.main ?? table;
+    kind = "main";
+    const csvRows = c.value?.rows ?? [];
+    const m = matchMain(table.rows, csvRows, matchSummary(csvRows, det.files));
+    for (const [k, v] of m) { match.set(k, v.file); via.set(k, v.via); }
+  } else if (view === "success") {
+    const xs = await Promise.all([xlsxOf(1), xlsxOf(2)]);
+    sources.push(...xs.map((x) => x.status));
+    table = mergeTables(xs.map((x) => x.value?.pc).filter((t): t is Table => !!t && t.columns.length > 0));
+    kind = "pc";
+    match = matchPc(table.rows, det.files);
+  } else {
+    // 상세 파일 목록 — 결과는 그 파일을 찾은 요약 줄에서(없으면 빈칸)
+    const back = new Map<string, SumRow>();
+    if (src === "pc") {
+      const xs = await Promise.all([xlsxOf(1), xlsxOf(2)]);
+      sources.push(...xs.map((x) => x.status));
+      const pcRows = xs.flatMap((x) => x.value?.pc.rows ?? []);
+      for (const [k, fl] of matchPc(pcRows, det.files)) if (fl) back.set(fl.id, pcRows.find((r) => r.key === k)!);
+    } else {
+      const c = await csvOf(ch);
+      sources.push(c.status);
+      const csvRows = c.value?.rows ?? [];
+      for (const [k, fl] of matchSummary(csvRows, det.files)) if (fl) back.set(fl.id, csvRows.find((r) => r.key === k)!);
+    }
+    const columns: Column[] = [{ name: "시각" }, { name: "공정 이름" }, { name: "결과" }, { name: "파일" }, ...(src === "pc" ? [{ name: "챔버" }] : [])];
+    const rows: OutRow[] = det.files.map((d) => {
+      const s = back.get(d.id);
+      const result = s?.result ?? "";
+      const time = wallText(d.t, true);
+      const file = d.seg ? `${d.file} · 구간 ${d.seg}` : d.file;
+      return { key: d.id, t: d.t, time, name: d.name, result, ch: d.ch,
+        core: { time, name: d.name, result, dur: "", pressure: "", gas: "", target: "", power: "" },
+        values: [time, d.name, result, file, ...(src === "pc" ? [`CH${d.ch}`] : [])], file: ref(d), via: s?.time ?? null };
+    });
+    const kept = newestFirst(rows.filter((r) => passes(f, r.t, r.result, r.name, r.file?.file ?? "")));
+    const pg = pageOf(kept, page, size);
+    return { view, src, columns, rows: pg.items, total: pg.total, page: pg.page, pages: pg.pages, size, sources, notes, root: rootDir() };
+  }
+
+  const rows: OutRow[] = table.rows.map((r) => ({
+    key: r.key, t: r.t, time: r.time, name: r.name, result: r.result, ch: r.ch, core: coreOf(kind, table.columns, r), values: r.values,
+    file: ref(match.get(r.key) ?? null), via: via.has(r.key) ? via.get(r.key)?.time ?? null : undefined,
+  }));
+  const kept = newestFirst(rows.filter((r) => passes(f, r.t, r.result, r.name)));
+  const pg = pageOf(kept, page, size);
+  return { view, src, columns: table.columns, rows: pg.items, total: pg.total, page: pg.page, pages: pg.pages, size, sources, notes, root: rootDir() };
+}
+
+// ───────── 상세 내용 ─────────
+export type DetailText = {
+  id: string; src: Src; file: string; seg: number | null; name: string; time: string;
+  mtime: string; size: number; length: number; omitted: number; text: string;
+  prev: FileRef | null; next: FileRef | null;
+};
+
+async function locate(id: string): Promise<{ src: Src; abs: string; d: DetailFile | null; whole: boolean; list: DetailFile[] } | { error: string; status: number }> {
+  const p = parseId(id);
+  if (!p) return { error: "bad_id", status: 400 };
+  const { files, dotted, status } = await detailFiles(p.src);
+  if (status.state !== "ok" && !files.length) return { error: status.state === "denied" ? "denied" : "missing", status: status.state === "denied" ? 403 : 404 };
+  const dir = path.join(rootDir(), relDir(p.src));
+  const abs = path.join(dir, p.file);
+  if (path.dirname(abs) !== dir) return { error: "bad_id", status: 400 };
+  const d = files.find((x) => x.id === id) ?? null;
+  const whole = !d && p.seg === null && dotted.includes(p.file);      // 점 이름 파일 전체(내려받기)
+  if (!d && !whole) return { error: "not_found", status: 404 };
+  try {                                                                 // 폴더 안의 링크가 밖을 가리키면 열지 않는다
+    const [rd, rf] = await Promise.all([io.realpath(dir), io.realpath(abs)]);
+    if (path.dirname(rf) !== rd) return { error: "bad_id", status: 400 };
+  } catch (e) {
+    const c = classify(e, false);
+    return { error: c.state, status: c.state === "denied" ? 403 : 404 };
+  }
+  return { src: p.src, abs, d, whole, list: files };
+}
+
+export async function readDetail(id: string, max = MAX_TEXT): Promise<DetailText | { error: string; status: number }> {
+  const at = await locate(id);
+  if ("error" in at) return at;
+  let st: { mtimeMs: number; size: number };
+  try { st = await io.stat(at.abs); } catch (e) {
+    const c = classify(e, false);
+    return { error: c.state, status: c.state === "denied" ? 403 : 404 };
+  }
+  let start = 0, end = st.size;
+  if (at.d?.seg) {
+    const { segs } = await segmentsFor(at.src, at.d.file);
+    const g = segs.find((s) => s.seg === at.d!.seg);
+    if (!g) return { error: "not_found", status: 404 };
+    start = g.start; end = Math.min(g.end, st.size);
+  }
+  const length = Math.max(0, end - start);
+  let omitted = 0, buf: Buffer;
+  try {
+    if (length <= max) buf = await io.readRange(at.abs, start, end);
+    else {
+      buf = await io.readRange(at.abs, end - max, end);
+      const nl = buf.indexOf(0x0a);
+      const cut = nl >= 0 && nl < buf.length - 1 ? nl + 1 : 0;          // 끝 2 MB 의 첫 줄은 잘렸을 수 있다 — 다음 줄부터
+      buf = buf.subarray(cut);
+      omitted = length - buf.length;
+    }
+  } catch (e) {
+    const c = classify(e, false);
+    return { error: c.state, status: c.state === "denied" ? 403 : 500 };
+  }
+  const k = at.d ? at.list.findIndex((x) => x.id === at.d!.id) : -1;
+  const near = (j: number) => (j >= 0 && j < at.list.length ? ref(at.list[j]) : null);
+  return {
+    id, src: at.src, file: at.d?.file ?? path.basename(at.abs), seg: at.d?.seg ?? null, name: at.d?.name ?? "", time: at.d ? wallText(at.d.t, true) : "",
+    mtime: new Date(st.mtimeMs).toISOString(), size: st.size, length, omitted, text: new TextDecoder("utf-8").decode(buf),
+    prev: k >= 0 ? near(k - 1) : null, next: k >= 0 ? near(k + 1) : null,
+  };
+}
+
+/** 원본 내려받기 — 원본 파일 전체(점 이름 구간도 원본 파일) */
+export async function openRaw(id: string): Promise<{ stream: NodeJS.ReadableStream; file: string; size: number } | { error: string; status: number }> {
+  const at = await locate(id);
+  if ("error" in at) return at;
+  try {
+    const st = await io.stat(at.abs);
+    return { stream: createReadStream(at.abs), file: path.basename(at.abs), size: st.size };
+  } catch (e) {
+    const c = classify(e, false);
+    return { error: c.state, status: c.state === "denied" ? 403 : 404 };
+  }
+}
+
+/** 여섯 원본의 상태(폴더 3·CSV 2·엑셀 2) */
+export async function allStatus(): Promise<SourceStatus[]> {
+  const out: SourceStatus[] = [];
+  for (const s of ["ch1", "ch2", "pc"] as Src[]) out.push((await listNames(s)).status);
+  for (const ch of [1, 2] as const) out.push((await csvOf(ch)).status, (await xlsxOf(ch)).status);
+  return out;
+}
+
+export type { Filter, Src, View };
