@@ -19,7 +19,7 @@ export const MAX_TEXT = 2 * 1024 * 1024;
 const LIST_TTL_MS = 60_000;
 
 export function rootDir(): string {
-  return path.resolve(process.env.CH12_LOG_ROOT || DEFAULT_ROOT);
+  return path.resolve(/*turbopackIgnore: true*/ process.env.CH12_LOG_ROOT || DEFAULT_ROOT);   // 실행 때 정해지는 NAS 경로 — 빌드 추적 밖
 }
 const DETAIL_DIR: Record<Src, string[]> = {
   ch1: ["Sputter", "Logs", "CH1&2", "CH1"], ch2: ["Sputter", "Logs", "CH1&2", "CH2"], pc: ["Sputter", "Logs", "CH1&2", "Plasma_Cleaning"],
@@ -69,8 +69,8 @@ export type SourceStatus = {
 const errCode = (e: unknown) => (e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "");
 function classify(e: unknown, isDir: boolean): { state: State; message: string } {
   const c = errCode(e);
-  if (c === "ENOENT" || c === "ENOTDIR") return { state: "missing", message: isDir ? "폴더 없음 — NAS 연결과 경로를 확인하세요" : "파일 없음" };
-  if (c === "EACCES" || c === "EPERM") return { state: "denied", message: "권한 없음 — 웹 서버가 NAS 폴더를 읽을 수 없습니다" };
+  if (c === "ENOENT" || c === "ENOTDIR") return { state: "missing", message: isDir ? "폴더 없음. NAS 연결과 경로를 확인하세요" : "파일 없음" };
+  if (c === "EACCES" || c === "EPERM") return { state: "denied", message: "권한 없음. 웹 서버가 NAS 폴더를 읽을 수 없습니다" };
   return { state: "io", message: `읽기 실패${c ? `(${c})` : ""}` };
 }
 const okStatus = (key: string, label: string, rel: string, st?: { mtimeMs: number; size: number }): SourceStatus =>
@@ -92,7 +92,7 @@ function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 /** 파일 하나를 읽어 parse — 수정 시각·크기가 같으면 캐시. 깨지면 직전 정상 값(stale) */
 async function cachedFile<T>(key: string, label: string, rel: string, parse: (buf: Buffer) => Promise<T> | T): Promise<{ value: T | null; status: SourceStatus }> {
-  const abs = path.join(rootDir(), rel);
+  const abs = path.join(/*turbopackIgnore: true*/ rootDir(), rel);
   return once(`f:${abs}`, async () => {
     let st: { mtimeMs: number; size: number; isDirectory(): boolean };
     try { st = await io.stat(abs); } catch (e) {
@@ -114,7 +114,7 @@ async function cachedFile<T>(key: string, label: string, rel: string, parse: (bu
       const why = e instanceof Error ? e.message : String(e);
       const good = prev && prev.status.state === "ok" ? prev : prev?.status.stale ? prev : null;
       const status: SourceStatus = { ...okStatus(key, label, rel, st), state: "broken", stale: !!good,
-        message: `읽는 중 깨짐(${why.slice(0, 120)})${good ? " — 직전 정상 값을 보입니다" : ""}` };
+        message: `읽는 중 깨짐(${why.slice(0, 120)})${good ? ". 직전 정상 값을 보입니다" : ""}` };
       if (good) fileCache.set(abs, { mtimeMs: st.mtimeMs, size: st.size, value: good.value, status });
       return { value: (good?.value as T) ?? null, status };
     }
@@ -143,7 +143,7 @@ export function xlsxOf(ch: 1 | 2) {
 
 // ───────── 상세 파일 목록 ─────────
 async function listNames(src: Src): Promise<{ names: string[]; status: SourceStatus }> {
-  const rel = relDir(src), abs = path.join(rootDir(), rel);
+  const rel = relDir(src), abs = path.join(/*turbopackIgnore: true*/ rootDir(), rel);
   const label = src === "pc" ? "상세 Plasma Cleaning" : `상세 ${src.toUpperCase()}`;
   return once(`d:${abs}`, async () => {
     let st: { mtimeMs: number; size: number; isDirectory(): boolean };
@@ -171,7 +171,7 @@ const segCache = new Map<string, SegCache>();
 
 /** 점 이름 파일 → 구간(수정 시각·크기 기준 캐시 — 이 파일만 stat) */
 async function segmentsFor(src: Src, file: string): Promise<{ segs: Segment[]; error: string | null }> {
-  const abs = path.join(rootDir(), relDir(src), file);
+  const abs = path.join(/*turbopackIgnore: true*/ rootDir(), relDir(src), file);
   try {
     const st = await io.stat(abs);
     const c = segCache.get(abs);
@@ -304,8 +304,8 @@ async function locate(id: string): Promise<{ src: Src; abs: string; d: DetailFil
   if (!p) return { error: "bad_id", status: 400 };
   const { files, dotted, status } = await detailFiles(p.src);
   if (status.state !== "ok" && !files.length) return { error: status.state === "denied" ? "denied" : "missing", status: status.state === "denied" ? 403 : 404 };
-  const dir = path.join(rootDir(), relDir(p.src));
-  const abs = path.join(dir, p.file);
+  const dir = path.join(/*turbopackIgnore: true*/ rootDir(), relDir(p.src));
+  const abs = path.join(/*turbopackIgnore: true*/ dir, p.file);
   if (path.dirname(abs) !== dir) return { error: "bad_id", status: 400 };
   const d = files.find((x) => x.id === id) ?? null;
   const whole = !d && p.seg === null && dotted.includes(p.file);      // 점 이름 파일 전체(내려받기)

@@ -198,7 +198,7 @@ export function cellText(v: unknown, dateCol: boolean): string {
 export function sheetTable(data: unknown[][], ch: 1 | 2, keyPrefix: string): Table {
   const str = (v: unknown) => (v === null || v === undefined ? "" : String(v)).trim();
   const h = data.slice(0, 10).findIndex((r) => r.some((v) => str(v) === "날짜") && r.some((v) => str(v) === "Process Name"));
-  if (h < 0) throw new Error("머리 줄(날짜·Process Name)을 찾지 못함");
+  if (h < 0) throw new Error("머리 줄(날짜·Process Name)을 찾을 수 없음");
   const width = Math.max(...data.map((r) => r.length));
   const names = uniqueNames(Array.from({ length: width }, (_, i) => str(data[h][i])));
   const iDate = names.indexOf("날짜");
