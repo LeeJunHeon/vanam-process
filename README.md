@@ -17,6 +17,13 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
   토큰. 공개 저장소 이미지는 로그인 없이도 받을 수 있다) → 배포. 처음에는 `:previous` 가 없어 되돌리기는 `--build` 로 한다.
 - 배포 기록은 앱 폴더의 `.deploy-state`(git 에 넣지 않음)에 이미지마다 현재·이전 커밋 SHA 와 시각으로 남는다. 공용 함수는 `scripts/ghcr-deploy.sh`.
 - 예전에 NAS 에서 빌드한 이미지(compose 기본 이름)는 자동으로 지우지 않는다. `sudo docker images` 로 확인해 쓰지 않는 것만 지운다.
+- **CH1&2 로그 파일**(기록 탭 > 로그 파일): 컨테이너가 NAS `/volume1/VanaM_Sputter` 를 `/data/vanam_sputter` 에 읽기 전용(`:ro`)으로
+  붙여(`docker-compose.yml`, 컨테이너 안 경로는 `CH12_LOG_ROOT`) 장비 프로그램이 남긴 공정 로그(`Sputter/Logs/CH1&2` 상세 txt·log,
+  `Sputter/Calib/Database/Ch{n}_log.csv`, `Process_log/CH{n}.xlsx`)를 읽기만 한다. 컨테이너 사용자는 `group_add` 로 `NAS_LOG_GID`
+  (기본 100 = users) 그룹에도 들어가므로, 그 그룹이 폴더마다 읽기·들어가기(r·x)를 가져야 한다. 확인은
+  `ls -ldn /volume1/VanaM_Sputter "/volume1/VanaM_Sputter/Sputter/Logs/CH1&2/CH1" /volume1/VanaM_Sputter/Process_log`(넷째 칸이 그룹 ID,
+  다르면 `.env` 의 `NAS_LOG_GID` 를 그 값으로), 배포 뒤 `sudo docker exec process-web-nextjs sh -c 'id; ls /data/vanam_sputter/Process_log'`
+  (id 에 그 그룹이 보이고 파일 이름이 나오면 된다). 안 되면 화면에 '권한 없음'(그룹·DSM 공유 폴더 권한), '폴더 없음'(볼륨·경로)이 보인다.
 
 ## Getting Started
 

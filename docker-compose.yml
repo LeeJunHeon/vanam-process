@@ -32,9 +32,15 @@ services:
       # 챔버K v2 구글챗 알림(W-6) — 값은 NAS .env 에(비밀값). 없거나 빈 값이면 보내지 않음(outbox "주소 없음")
       OPS2_CHAT_WEBHOOK_CHK2: ${OPS2_CHAT_WEBHOOK_CHK2:-}
       OPS2_CHAT_ALERT_WEBHOOK_CHK2: ${OPS2_CHAT_ALERT_WEBHOOK_CHK2:-}
+      # CH1&2 로그 파일(기록 탭 > 로그 파일) — 장비 프로그램이 NAS 에 남긴 공정 로그를 읽기만 한다. 컨테이너 안 경로(아래 볼륨)
+      CH12_LOG_ROOT: ${CH12_LOG_ROOT:-/data/vanam_sputter}
+    # 컨테이너 사용자를 NAS 로그 폴더의 그룹(기본 100 = users)에도 넣어 읽을 수 있게 한다(README 배포 절의 권한 확인)
+    group_add:
+      - "${NAS_LOG_GID:-100}"
     volumes:
       - /volume1/docker/process-web/uploads:/app/uploads
       - /volume1/docker/process-web/secrets:/app/secrets:ro
+      - /volume1/VanaM_Sputter:/data/vanam_sputter:ro
     networks:
       - vanam-db-net
 
