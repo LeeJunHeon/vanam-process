@@ -42,13 +42,13 @@ const R = [];
 const check = (name, cond, got) => R.push({ name, ok: !!cond, got });
 const tmp = mkdtempSync(join(tmpdir(), "ch12-logs-"));
 const copyRoot = (name) => { const d = join(tmp, name); cpSync(join(FIX, "root"), d, { recursive: true }); return d; };
-const use = (d) => { process.env.CH12_LOG_ROOT = d; S.clearCaches(); };
+const pointTo = (d) => { process.env.CH12_LOG_ROOT = d; S.clearCaches(); };
 const ids = (r) => r.rows.map((x) => [x.time, x.name, x.file?.id ?? null]);
 const byKey = (rows, time, name, i = 0) => rows.filter((r) => r.time === time && r.name === name)[i];
 
 // ───────── 1) 읽기 ─────────
 const A = copyRoot("a");
-use(A);
+pointTo(A);
 const all1 = await S.listView("all", "ch1", {}, 1, 50), all2 = await S.listView("all", "ch2", {}, 1, 50);
 check("읽기: 전체 요약 CH1 8줄·CH2 3줄, 최신순, 상태 ok", all1.total === 8 && all2.total === 3 && all1.rows[0].time === "2026-11-02 14:00:00"
   && all1.rows.at(-1).time === "2026-11-02 09:00:00" && all1.sources.every((s) => s.state === "ok"), { t1: all1.total, t2: all2.total, s: all1.sources });
@@ -127,7 +127,7 @@ check("엑셀·CSV 날짜: 서버 시간대(TZ=UTC·Asia/Seoul·America/Los_Ange
 // ───────── 4) 머리글 이름 기준 ─────────
 const V = copyRoot("v");
 cpSync(join(FIX, "variants"), V, { recursive: true });
-use(V);
+pointTo(V);
 const vall = await S.listView("all", "ch1", {}, 1, 50), vsuc = await S.listView("success", "ch1", {}, 1, 50);
 check("머리글 이름 기준: 열 순서가 바뀌고 새 열이 끼어도 같은 시각·결과·찾은 파일·핵심 열", JSON.stringify(ids(vall)) === JSON.stringify(ids(all1))
   && JSON.stringify(vall.rows.map((r) => [r.result, r.core])) === JSON.stringify(all1.rows.map((r) => [r.result, r.core]))
@@ -138,7 +138,7 @@ check("머리글 이름 기준: 엑셀 열 순서를 바꾸고 새 열을 끼워
   && vsuc.columns[2].group === "추가 묶음", { v: ids(vsuc), cols: vsuc.columns.slice(0, 4) });
 
 // ───────── 5) 상세 내용 ─────────
-use(A);
+pointTo(A);
 const plainId = "ch1/CH1_Ti_100W_20261102_103000_800.txt";
 const d1 = await S.readDetail(plainId);
 const raw1 = readFileSync(join(A, "Sputter/Logs/CH1&2/CH1/CH1_Ti_100W_20261102_103000_800.txt"), "utf8");
@@ -186,13 +186,13 @@ check("경로 차단: 규칙 밖 이름·폴더 밖으로 가는 이름·다른 
   Object.values(bad).every(([a, b]) => a !== "열림" && b !== "열림") && bad["ch1/CH1_Evil_20261102_235959_000.txt"][0] === "bad_id"
   && bad["ch1/CH1_Fake_20261102_090000_000.txt"][0] === "not_found", bad);
 
-use(join(tmp, "nope"));
+pointTo(join(tmp, "nope"));
 const miss = await S.listView("all", "ch1", {}, 1, 50), missSt = await S.allStatus();
 check("폴더 없음: 줄 없음·상태 missing('폴더 없음'/'파일 없음')", miss.total === 0 && missSt.every((s) => s.state === "missing")
   && missSt[0].message.startsWith("폴더 없음") && missSt.find((s) => s.key === "csv1").message === "파일 없음", missSt.map((s) => [s.key, s.state, s.message]));
 
 const D = copyRoot("d");
-use(D);
+pointTo(D);
 const eacces = (p) => Object.assign(new Error(`EACCES: permission denied, open '${p}'`), { code: "EACCES" });
 const denyIf = (p) => p.includes("Ch1_log.csv") || p.endsWith(join("CH1&2", "CH1"));
 S.setIoForTest({
@@ -209,14 +209,14 @@ check("권한 없음(읽기 함수가 EACCES — 이 검사는 root 로 돌 수 
 S.setIoForTest(null);
 if (typeof process.getuid === "function" && process.getuid() !== 0) {
   execFileSync("chmod", ["000", join(D, "Sputter/Calib/Database/Ch2_log.csv")]);
-  use(D);
+  pointTo(D);
   const real = await S.listView("all", "ch2", {}, 1, 50);
   check("권한 없음(실제 chmod 000 — root 가 아닐 때)", real.sources.some((s) => s.key === "csv2" && s.state === "denied"), real.sources);
   execFileSync("chmod", ["644", join(D, "Sputter/Calib/Database/Ch2_log.csv")]);
 }
 
 const B = copyRoot("b");
-use(B);
+pointTo(B);
 const good = await S.listView("all", "ch1", {}, 1, 50), goodX = await S.listView("success", "ch1", {}, 1, 50);
 const csvP = join(B, "Sputter/Calib/Database/Ch1_log.csv"), xP = join(B, "Process_log/CH1.xlsx");
 writeFileSync(csvP, Buffer.concat([Buffer.from("Timestamp,Process Name\n2026-11-02 09:00:00,"), Buffer.from([0xff, 0xfe, 0xc3, 0x28]), Buffer.from("\n")]));
