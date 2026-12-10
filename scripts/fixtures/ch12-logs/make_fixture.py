@@ -223,7 +223,7 @@ LEG = HERE / "legacy"
 
 # 옛 기록 — (CSV Timestamp 글(None = CSV 줄 없음), 엑셀 줄 시각(None = 엑셀 줄 없음), 공정 이름, 엑셀 공정 이름(None = 같음), 결과)
 LEGACY_ROWS = [
-    ("2025-10-31 8:30", None, "Ar 20", None, "SUCCESS"),
+    ("2025-10-31 8:30", None, "Alpha", None, "SUCCESS"),
     ("2025-10-31 9:57", None, "Beta 5W", None, "SUCCESS"),
     ("2025-11-04 19:55", None, "Delta", None, "SUCCESS"),
     ("2025-11-04 21:07", T(2025, 11, 4, 21, 7, 21), "Gamma", None, "SUCCESS"),          # 분 단위 CSV 줄 + 초 단위 엑셀 줄
@@ -236,14 +236,14 @@ LEGACY_ROWS = [
     ("2025-12-16 1:59", None, "Mu", None, "SUCCESS"),                                      # 파일 이름에 공정 이름 없음
     ("2026-03-05 15:35:43", None, "Theta", None, "SUCCESS"),
     ("2026-03-05 15:43:30", None, "Iota", None, "SUCCESS"),
-    ("2026-03-05 19:26:37", None, "Ar 20", None, "SUCCESS"),                               # 초까지만 있는 이름
-    ("2026-03-06 11:26:10", None, "test", None, "FAIL"),                                   # 끝에 _1
+    ("2026-03-05 19:26:37", None, "Omicron", None, "SUCCESS"),                               # 초까지만 있는 이름
+    ("2026-03-06 11:26:10", None, "Pi", None, "FAIL"),                                   # 끝에 _1
 ]
 LEGACY_FILES = [
-    "CH1_Ar_20_20251031_083000.txt", "CH1_Beta_5W_20251031_095712.txt", "CH1_Delta_20251104_195532.txt", "CH1_Gamma_20251104_210719.txt",
+    "CH1_Alpha_20251031_083000.txt", "CH1_Beta_5W_20251031_095712.txt", "CH1_Delta_20251104_195532.txt", "CH1_Gamma_20251104_210719.txt",
     "CH1_Eps_20251105_095017.txt", "CH1_Zeta_1_20251106_100003_120.txt", "CH1_Eta_20251107_110008.txt", "CH1_Kappa_20251108_132011.txt",
-    "CH1_20251216_015910.txt", "CH1_Theta_20260305_153540_790.txt", "CH1_Iota_20260305_154328_328.txt", "CH1_Ar_20_20260305_192637.txt",
-    "CH1_test_20260306_112610_1.txt",
+    "CH1_20251216_015910.txt", "CH1_Theta_20260305_153540_790.txt", "CH1_Iota_20260305_154328_328.txt", "CH1_Omicron_20260305_192637.txt",
+    "CH1_Pi_20260306_112610_1.txt",
 ]
 # 줄 강조 표본(정상 공정에 나오는 이름=값·정지 낱말, WARN 으로 시작하는 오류 낱말 줄)
 LEGACY_LINES = [

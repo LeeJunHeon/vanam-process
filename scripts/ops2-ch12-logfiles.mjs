@@ -124,7 +124,7 @@ pointTo(L);
 const lall = await S.listView("all", "ch1", {}, 1, 50), lsuc = await S.listView("success", "ch1", {}, 1, 50), lf = await S.listView("files", "ch1", {}, 1, 50);
 const lfile = (rows, time, name, i = 0) => fileOf(rows, time, name, i)?.replace("ch1/", "") ?? null;
 want("옛 '2025-10-31 9:57'(파일 083000·095712)", "분 단위 — [9:57:00, 9:58:01.999]", lfile(lall.rows, "2025-10-31 09:57", "Beta 5W"), "CH1_Beta_5W_20251031_095712.txt");
-want("옛 '2025-10-31 8:30'", "분 단위 — ms 없는 이름", lfile(lall.rows, "2025-10-31 08:30", "Ar 20"), "CH1_Ar_20_20251031_083000.txt");
+want("옛 '2025-10-31 8:30'", "분 단위 — ms 없는 이름", lfile(lall.rows, "2025-10-31 08:30", "Alpha"), "CH1_Alpha_20251031_083000.txt");
 want("옛 CSV '21:07'(파일 195532·210719)", "분 단위 CSV 줄", lfile(lall.rows, "2025-11-04 21:07", "Gamma"), "CH1_Gamma_20251104_210719.txt");
 want("옛 엑셀 21:07:21(같은 공정)", "엑셀 줄 — CSV 분 단위 줄과 겹침 → 같은 파일", lfile(lsuc.rows, "2025-11-04 21:07:21", "Gamma"), "CH1_Gamma_20251104_210719.txt");
 want("옛 CSV '9:50'(파일 095017)", "같은 공정 분 단위 줄", lfile(lall.rows, "2025-11-05 09:50", "Eps"), "CH1_Eps_20251105_095017.txt");
@@ -136,21 +136,21 @@ want("옛 '13:40'(STOP, 자기 파일 없음 — 앞 13:20 공정 파일 132011)
 want("옛 '1:59'(이름 없는 파일 CH1_20251216_015910)", "이름 없는 옛 파일", lfile(lall.rows, "2025-12-16 01:59", "Mu"), "CH1_20251216_015910.txt");
 want("초 단위 15:35:43·15:43:30(파일 153540_790·154328_328)", "차례로 하나씩", `${lfile(lall.rows, "2026-03-05 15:35:43", "Theta")} ${lfile(lall.rows, "2026-03-05 15:43:30", "Iota")}`,
   "CH1_Theta_20260305_153540_790.txt CH1_Iota_20260305_154328_328.txt");
-want("19:26:37(초까지만 있는 이름)", "옛 이름 — ms 없음", lfile(lall.rows, "2026-03-05 19:26:37", "Ar 20"), "CH1_Ar_20_20260305_192637.txt");
-want("11:26:10 FAIL(끝에 _1)", "옛 이름 — 끝 _k", lfile(lall.rows, "2026-03-06 11:26:10", "test"), "CH1_test_20260306_112610_1.txt");
+want("19:26:37(초까지만 있는 이름)", "옛 이름 — ms 없음", lfile(lall.rows, "2026-03-05 19:26:37", "Omicron"), "CH1_Omicron_20260305_192637.txt");
+want("11:26:10 FAIL(끝에 _1)", "옛 이름 — 끝 _k", lfile(lall.rows, "2026-03-06 11:26:10", "Pi"), "CH1_Pi_20260306_112610_1.txt");
 const lname = (f) => lf.rows.find((r) => r.file.file === f);
 check("옛 기록: 분 단위 줄은 초 없이 보임('2025-10-31 09:57')·초 단위 줄은 초까지", lall.rows.some((r) => r.time === "2025-10-31 09:57")
   && lall.rows.some((r) => r.time === "2025-11-05 09:50:19") && lall.total === 14 && lsuc.total === 3, lall.rows.map((r) => r.time));
 check("옛 이름 파일: 이름 시각으로 한 줄(구간 아님)·이름 없는 파일은 공정 이름 빈칸·초까지·끝 _k",
   lf.total === 14 && lname("CH1_20251216_015910.txt")?.name === "" && lname("CH1_20251216_015910.txt")?.time === "2025-12-16 01:59:10"
-  && lname("CH1_Ar_20_20260305_192637.txt")?.name === "Ar_20" && lname("CH1_test_20260306_112610_1.txt")?.time === "2026-03-06 11:26:10"
+  && lname("CH1_Omicron_20260305_192637.txt")?.name === "Omicron" && lname("CH1_Pi_20260306_112610_1.txt")?.time === "2026-03-06 11:26:10"
   && lname("CH1_Theta_20260305_153540_790.txt")?.time === "2026-03-05 15:35:40.790" && lf.rows.every((r) => r.file.seg === null)
-  && lname("CH1_Zeta_1_20251106_100003_120.txt")?.result === "SUCCESS" && lname("CH1_test_20260306_112610_1.txt")?.result === "FAIL",
+  && lname("CH1_Zeta_1_20251106_100003_120.txt")?.result === "SUCCESS" && lname("CH1_Pi_20260306_112610_1.txt")?.result === "FAIL",
   lf.rows.map((r) => [r.time, r.name, r.file.file]));
 check("시각 없는 파일(이름·머리 모두 시각 없음): 상세 파일 목록 맨 뒤 '시각 없음'·내용 열림", lf.rows.at(-1).file.file === "CH1_Nu_0.5.txt"
   && lf.rows.at(-1).time === "시각 없음" && (await S.readDetail("ch1/CH1_Nu_0.5.txt")).text.startsWith("머리 없이"), lf.rows.at(-1));
-const NAMES = [["CH1_20251216_015910.txt", "", "2025-12-16 01:59:10"], ["CH1_Ar_20_20260305_192637.txt", "Ar_20", "2026-03-05 19:26:37"],
-  ["CH1_test_20260306_112610_1.txt", "test", "2026-03-06 11:26:10"], ["CH1_x_20261102_090001_234.txt", "x", "2026-11-02 09:00:01.234"],
+const NAMES = [["CH1_20251216_015910.txt", "", "2025-12-16 01:59:10"], ["CH1_Omicron_20260305_192637.txt", "Omicron", "2026-03-05 19:26:37"],
+  ["CH1_Pi_20260306_112610_1.txt", "Pi", "2026-03-06 11:26:10"], ["CH1_x_20261102_090001_234.txt", "x", "2026-11-02 09:00:01.234"],
   ["CH1_x_20261102_090001_234_12.txt", "x", "2026-11-02 09:00:01.234"], ["CH1_a_b_20251231_235959.txt", "a_b", "2025-12-31 23:59:59"],
   ["CH1_x_20260230_120000.txt", null, ""], ["CH1_x_20260101_120000_123_123.txt", null, ""], ["CH1_Ar20_O2_1.txt", null, ""]];
 const nm = NAMES.map(([f]) => { const x = S.__core.runNameTime(f); return x ? [x.name, S.__core.wallText(x.t, true)] : [null, ""]; });
