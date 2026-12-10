@@ -4,13 +4,14 @@
 //   전체 요약 Sputter/Calib/Database/Ch{n}_log.csv
 //   성공 요약 Process_log/CH{n}.xlsx('Main Process'·'Plasma Cleaning')
 // 캐시: 폴더 목록은 폴더 수정 시각이 같고 60 s 안이면 그대로(파일마다 stat 하지 않는다 — 이름의 시각으로 정렬).
+//   상세 파일은 이름에 시각이 있으면 내용을 읽지 않는다(옛 이름 — ms 없음·이름 없음·끝 _k — 포함). 이름에 시각이 없는 파일만 머리 구간을 읽는다.
 //   CSV·엑셀·점 이름 파일 구간은 파일 수정 시각·크기가 같으면 그대로. 읽다가 깨지면(복사 중 등) 직전 정상 값을 쓰고 상태에 '깨짐'을 남긴다.
 // 경로: 상세 파일은 id 모양(core.parseId)을 보고, 그 폴더 목록에 실제로 있는 이름만 연다(경로 탈출 차단).
 import { createReadStream, promises as fsp } from "node:fs";
 import path from "node:path";
 import readExcelFile from "read-excel-file/node";
 import {
-  coreOf, csvTable, filterCheck, matchMain, matchPc, matchSummary, newestFirst, pageOf, parseId, parseNames, passes, segmentFiles,
+  coreOf, csvTable, filterCheck, matchPc, matchRows, newestFirst, pageOf, parseId, parseNames, passes, segmentFiles,
   segmentsOf, sheetTable, wallText, type Column, type Core, type DetailFile, type Filter, type Segment, type Src, type SumRow, type Table, type View,
 } from "./core";
 
@@ -184,7 +185,7 @@ async function segmentsFor(src: Src, file: string): Promise<{ segs: Segment[]; e
   }
 }
 
-/** 상세 파일(점 이름 구간 포함) — 시각 오름차순 */
+/** 상세 파일(점 이름 구간 포함) — 시각 오름차순, 시각 없는 파일은 맨 뒤 */
 export async function detailFiles(src: Src): Promise<{ files: DetailFile[]; dotted: string[]; status: SourceStatus; notes: string[] }> {
   const { names, status } = await listNames(src);
   const { files, dotted } = parseNames(src, names);
@@ -194,18 +195,20 @@ export async function detailFiles(src: Src): Promise<{ files: DetailFile[]; dott
     if (error) notes.push(`${f}: ${error}`);
     files.push(...segmentFiles(src, f, segs));
   }
-  files.sort((a, b) => (Number.isFinite(a.t) ? a.t : -Infinity) - (Number.isFinite(b.t) ? b.t : -Infinity) || a.id.localeCompare(b.id));
+  const at = (x: DetailFile) => (Number.isFinite(x.t) ? x.t : Infinity);
+  files.sort((a, b) => (at(a) === at(b) ? 0 : at(a) < at(b) ? -1 : 1) || a.id.localeCompare(b.id));
   return { files, dotted, status, notes };
 }
 
 // ───────── 목록 ─────────
 export type FileRef = { id: string; file: string; seg: number | null; time: string };
-export type OutRow = { key: string; t: number; time: string; name: string; result: string; ch: 1 | 2; core: Core; values: string[]; file: FileRef | null; via?: string | null };
+export type OutRow = { key: string; t: number; time: string; name: string; result: string; ch: 1 | 2; core: Core; values: string[]; file: FileRef | null };
 export type ListResult = {
   view: View; src: Src; columns: Column[]; rows: OutRow[]; total: number; page: number; pages: number; size: number;
   sources: SourceStatus[]; notes: string[]; root: string;
 };
-const ref = (f: DetailFile | null | undefined): FileRef | null => (f ? { id: f.id, file: f.file, seg: f.seg, time: wallText(f.t, true) } : null);
+export const NO_TIME = "시각 없음";
+const ref = (f: DetailFile | null | undefined): FileRef | null => (f ? { id: f.id, file: f.file, seg: f.seg, time: wallText(f.t, true) || NO_TIME } : null);
 
 /** 두 엑셀의 같은 시트를 열 이름으로 합친다(앞에 '챔버' 열) */
 function mergeTables(parts: Table[]): Table {
@@ -228,34 +231,33 @@ export async function listView(view: View, src: Src, f: Filter, page = 1, size =
   let table: Table = { columns: [], rows: [] };
   let kind: "csv" | "main" | "pc" = "csv";
   let match = new Map<string, DetailFile | null>();
-  const via = new Map<string, SumRow | null>();
 
   const det = await detailFiles(src);
   sources.push(det.status);
   notes.push(...det.notes);
   const ch = (src === "ch2" ? 2 : 1) as 1 | 2;
 
-  if (view === "all") {
-    const c = await csvOf(ch);
-    sources.push(c.status);
-    table = c.value ?? table;
-    match = matchSummary(table.rows, det.files);
-  } else if (view === "success" && src !== "pc") {
-    const [x, c] = await Promise.all([xlsxOf(ch), csvOf(ch)]);
-    sources.push(x.status, c.status);
-    table = x.value?.main ?? table;
-    kind = "main";
-    const csvRows = c.value?.rows ?? [];
-    const m = matchMain(table.rows, csvRows, matchSummary(csvRows, det.files));
-    for (const [k, v] of m) { match.set(k, v.file); via.set(k, v.via); }
+  // CH1·CH2 — 전체 요약 줄과 성공 요약 Main Process 줄을 한 시간 줄에 놓고 같은 규칙으로 찾는다(세 보기 모두 같은 결과)
+  let csvRows: SumRow[] = [], mainRows: SumRow[] = [];
+  if (src !== "pc") {
+    const [c, x] = await Promise.all([csvOf(ch), xlsxOf(ch)]);
+    if (view === "success") sources.push(x.status, c.status);
+    else sources.push(c.status, x.status);
+    csvRows = c.value?.rows ?? [];
+    mainRows = x.value?.main.rows ?? [];
+    match = matchRows([...csvRows, ...mainRows], det.files);
+    if (view === "all") table = c.value ?? table;
+    else if (view === "success") { table = x.value?.main ?? table; kind = "main"; }
   } else if (view === "success") {
     const xs = await Promise.all([xlsxOf(1), xlsxOf(2)]);
     sources.push(...xs.map((x) => x.status));
     table = mergeTables(xs.map((x) => x.value?.pc).filter((t): t is Table => !!t && t.columns.length > 0));
     kind = "pc";
     match = matchPc(table.rows, det.files);
-  } else {
-    // 상세 파일 목록 — 결과는 그 파일을 찾은 요약 줄에서(없으면 빈칸)
+  }
+
+  if (view === "files") {
+    // 상세 파일 목록 — 결과는 그 파일을 찾은 요약 줄에서(전체 요약 줄 먼저, 없으면 성공 요약 줄, 둘 다 없으면 빈칸)
     const back = new Map<string, SumRow>();
     if (src === "pc") {
       const xs = await Promise.all([xlsxOf(1), xlsxOf(2)]);
@@ -263,20 +265,21 @@ export async function listView(view: View, src: Src, f: Filter, page = 1, size =
       const pcRows = xs.flatMap((x) => x.value?.pc.rows ?? []);
       for (const [k, fl] of matchPc(pcRows, det.files)) if (fl) back.set(fl.id, pcRows.find((r) => r.key === k)!);
     } else {
-      const c = await csvOf(ch);
-      sources.push(c.status);
-      const csvRows = c.value?.rows ?? [];
-      for (const [k, fl] of matchSummary(csvRows, det.files)) if (fl) back.set(fl.id, csvRows.find((r) => r.key === k)!);
+      const byKey = new Map([...csvRows, ...mainRows].map((r) => [r.key, r]));
+      for (const r of [...csvRows, ...mainRows]) {
+        const fl = match.get(r.key);
+        if (fl && !back.has(fl.id)) back.set(fl.id, byKey.get(r.key)!);
+      }
     }
     const columns: Column[] = [{ name: "시각" }, { name: "공정 이름" }, { name: "결과" }, { name: "파일" }, ...(src === "pc" ? [{ name: "챔버" }] : [])];
     const rows: OutRow[] = det.files.map((d) => {
       const s = back.get(d.id);
       const result = s?.result ?? "";
-      const time = wallText(d.t, true);
+      const time = wallText(d.t, true) || NO_TIME;
       const file = d.seg ? `${d.file} · 구간 ${d.seg}` : d.file;
       return { key: d.id, t: d.t, time, name: d.name, result, ch: d.ch,
         core: { time, name: d.name, result, dur: "", pressure: "", gas: "", target: "", power: "" },
-        values: [time, d.name, result, file, ...(src === "pc" ? [`CH${d.ch}`] : [])], file: ref(d), via: s?.time ?? null };
+        values: [time, d.name, result, file, ...(src === "pc" ? [`CH${d.ch}`] : [])], file: ref(d) };
     });
     const kept = newestFirst(rows.filter((r) => passes(f, r.t, r.result, r.name, r.file?.file ?? "")));
     const pg = pageOf(kept, page, size);
@@ -285,7 +288,7 @@ export async function listView(view: View, src: Src, f: Filter, page = 1, size =
 
   const rows: OutRow[] = table.rows.map((r) => ({
     key: r.key, t: r.t, time: r.time, name: r.name, result: r.result, ch: r.ch, core: coreOf(kind, table.columns, r), values: r.values,
-    file: ref(match.get(r.key) ?? null), via: via.has(r.key) ? via.get(r.key)?.time ?? null : undefined,
+    file: ref(match.get(r.key) ?? null),
   }));
   const kept = newestFirst(rows.filter((r) => passes(f, r.t, r.result, r.name)));
   const pg = pageOf(kept, page, size);

@@ -4,20 +4,21 @@
 // (서버 lib/ops2/ch12/logfiles — /api/ops2/ch12-logs·/file·/status, 로그인만 확인. 장비 등록·연결과 무관해 연결 대기·미등록 장비에서도 보인다).
 // 보기: 전체 요약(Ch{n}_log.csv — CH1·CH2) · 성공 요약(Process_log 엑셀 — CH1·CH2·Plasma Cleaning) · 상세 파일(CH1·CH2·Plasma Cleaning).
 // 표는 핵심 열(시각·공정 이름·결과·시간·압력·가스·타겟·파워·상세 파일), 상세 보기를 켜면 파일의 모든 열을 파일 순서대로(가로 스크롤).
-// 줄을 누르면 그 줄의 값 전체와 찾은 상세 파일 내용(파일 이름·앞·뒤 파일·줄 검색·오류·실패·경고 줄 강조·내려받기).
+// 줄을 누르면 그 줄의 값 전체와 찾은 상세 파일 내용(파일 이름·앞·뒤 파일·줄 검색·오류·실패·경고 줄 강조(core.lineLevel)·내려받기).
 // 원본 파일의 수정 시각과 '상세 로그는 최대 10분 늦게 반영' 안내. 색은 kit 규칙(정상 회색, 이상만 주의·알람 색 + 글자).
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertOctagon, AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, Code2, Download, FileText, FolderOpen, RefreshCw, Search } from "lucide-react";
 import { FS, Btn, Card, Empty, Issue, Tabs } from "../chk/kit";
 import { useChk2Mode } from "../chk/mode";
 import { assetPath } from "@/lib/assetPath";
+import { lineLevel } from "@/lib/ops2/ch12/logfiles/core";
 
 type Src = "ch1" | "ch2" | "pc";
 type View = "all" | "success" | "files";
 type Column = { name: string; unit?: string; group?: string };
 type Core = { time: string; name: string; result: string; dur: string; pressure: string; gas: string; target: string; power: string };
 type FileRef = { id: string; file: string; seg: number | null; time: string };
-type Row = { key: string; t: number; time: string; name: string; result: string; ch: 1 | 2; core: Core; values: string[]; file: FileRef | null; via?: string | null };
+type Row = { key: string; t: number; time: string; name: string; result: string; ch: 1 | 2; core: Core; values: string[]; file: FileRef | null };
 type Status = { key: string; label: string; path: string; state: "ok" | "missing" | "denied" | "broken" | "io"; message: string; mtime: string | null; size: number | null; stale: boolean };
 type List = { view: View; src: Src; columns: Column[]; rows: Row[]; total: number; page: number; pages: number; size: number; sources: Status[]; notes: string[] };
 type Detail = { id: string; src: Src; file: string; seg: number | null; name: string; time: string; mtime: string; size: number; length: number; omitted: number; text: string; prev: FileRef | null; next: FileRef | null };
@@ -35,8 +36,6 @@ const RESULT: Record<string, { text: string; cls: string }> = {
 };
 const CORE_HEAD: [keyof Core | "file", string][] = [["time", "시각"], ["name", "공정 이름"], ["result", "결과"], ["dur", "시간"], ["pressure", "압력"],
   ["gas", "가스"], ["target", "타겟"], ["power", "파워"], ["file", "상세 파일"]];
-const LINE_ALARM = /error|fail|exception|traceback|실패|오류|에러|❌|중단/i;
-const LINE_WARN = /warn|경고|⚠|주의|stop|정지/i;
 const API = "/api/ops2/ch12-logs";
 const mb = (n: number) => (n / 1024 / 1024).toFixed(n >= 10 * 1024 * 1024 ? 0 : 1);
 const KST = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", hour12: false, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -92,7 +91,7 @@ function FileView({ id, onGo }: { id: string; onGo: (id: string) => void }) {
   const lines = useMemo(() => {
     if (!d) return [];
     const all = d.text.replace(/\n$/, "").split("\n");
-    return all.map((text, i) => ({ n: i + 1, text, lv: LINE_ALARM.test(text) ? "alarm" : LINE_WARN.test(text) ? "warn" : text.startsWith("#") ? "head" : "" }));
+    return all.map((text, i) => ({ n: i + 1, text, lv: lineLevel(text) }));
   }, [d]);
   const needle = q.trim().toLowerCase();
   const shown = needle ? lines.filter((l) => l.text.toLowerCase().includes(needle)) : lines;
@@ -125,7 +124,7 @@ function FileView({ id, onGo }: { id: string; onGo: (id: string) => void }) {
       <p className={`flex flex-wrap gap-x-3 ${FS.small} text-[#5B6470]`}>
         <span>{needle ? `찾은 줄 ${shown.length} / ${lines.length}` : `${lines.length}줄`}</span>
         {alarms > 0 && <span className="font-semibold text-[#B42318]"><AlertOctagon size={12} className="mr-0.5 inline" />오류·실패 {alarms}줄</span>}
-        {warns > 0 && <span className="font-semibold text-[#B54708]"><AlertTriangle size={12} className="mr-0.5 inline" />경고·정지 {warns}줄</span>}
+        {warns > 0 && <span className="font-semibold text-[#B54708]"><AlertTriangle size={12} className="mr-0.5 inline" />경고 {warns}줄</span>}
       </p>
       {d.omitted > 0 && (
         <Issue level="warn">앞부분 {mb(d.omitted)} MB 는 생략했습니다. 끝 2 MB 만 보입니다. 전체는 내려받기로 봅니다.</Issue>
@@ -171,7 +170,6 @@ function RowDetail({ row, cols, view, onBack }: { row: Row; cols: Column[]; view
               </div>
             ))}
           </dl>
-          {row.via && <p className={`mt-1 ${FS.small} text-[#5B6470]`}>상세 파일은 전체 요약의 {row.via} 성공 줄에서 찾았습니다.</p>}
         </section>
       )}
       <section>

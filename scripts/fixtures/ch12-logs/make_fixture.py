@@ -10,6 +10,10 @@ python3 scripts/fixtures/ch12-logs/make_fixture.py [--repo ../Chamber.Total_prog
   _close_run_log, runtime/plasma_cleaning_runtime.py _open_run_log·append_log 와 같은 이름 규칙·머리·줄 모양으로 쓴다(그 함수들은
   런타임 객체에 묶여 있어 따로 부를 수 없다 — 파일 이름은 같은 식 (dir / f"CH{n}_{safe}_{ts_ms}").with_suffix(".txt") 로 만든다).
   점 이름 공정(v1 버그 — 시각이 빠진 파일 하나에 여러 공정이 이어 쓰임)·실패 줄만 있는 파일·파워 2개 줄(엑셀) 표본을 넣는다.
+- legacy/ (--legacy 만 따로: python3 make_fixture.py --legacy — 정본 저장소 없이 root/ 의 머리 줄·값을 본떠 만든다)는 옛 기록 표본이다.
+  2026-04-27 이전 v1 은 CSV 시각을 분까지만('YYYY-MM-DD HH:MM'·'YYYY-MM-DD H:MM') 남겼고, 상세 파일 이름은 ms 가 없거나
+  (CH1_x_20260305_192637.txt), 이름이 없거나(CH1_20251216_015910.txt), 끝에 _k 가 붙었다(CH1_x_20260306_112610_1.txt).
+  엑셀 줄 이름이 CSV 와 다른 줄·CSV 에 없는 엑셀 줄·자기 파일이 없는 줄·머리 없는 시각 없는 파일도 넣는다. 공정 이름은 지어낸 것.
 """
 import argparse
 import contextlib
@@ -215,11 +219,112 @@ def make_variants():
     wb.save(out)
 
 
+LEG = HERE / "legacy"
+
+# 옛 기록 — (CSV Timestamp 글(None = CSV 줄 없음), 엑셀 줄 시각(None = 엑셀 줄 없음), 공정 이름, 엑셀 공정 이름(None = 같음), 결과)
+LEGACY_ROWS = [
+    ("2025-10-31 8:30", None, "Ar 20", None, "SUCCESS"),
+    ("2025-10-31 9:57", None, "Beta 5W", None, "SUCCESS"),
+    ("2025-11-04 19:55", None, "Delta", None, "SUCCESS"),
+    ("2025-11-04 21:07", T(2025, 11, 4, 21, 7, 21), "Gamma", None, "SUCCESS"),          # 분 단위 CSV 줄 + 초 단위 엑셀 줄
+    ("2025-11-05 9:50", None, "Eps", None, "SUCCESS"),                                    # 같은 공정이 CSV 에 분 단위·초 단위로 두 번
+    ("2025-11-05 09:50:19", None, "Eps", None, "SUCCESS"),
+    ("2025-11-06 10:00:05", T(2025, 11, 6, 10, 0, 5), "Zeta 1", "Zeta 1 (renamed)", "SUCCESS"),   # 엑셀에서 이름을 고친 줄
+    (None, T(2025, 11, 7, 11, 0, 10), "Eta", None, "SUCCESS"),                           # CSV 에 없는 엑셀 줄
+    ("2025-11-08 13:20", None, "Kappa", None, "SUCCESS"),
+    ("2025-11-08 13:40", None, "Lambda", None, "STOP"),                                    # 자기 파일 없음
+    ("2025-12-16 1:59", None, "Mu", None, "SUCCESS"),                                      # 파일 이름에 공정 이름 없음
+    ("2026-03-05 15:35:43", None, "Theta", None, "SUCCESS"),
+    ("2026-03-05 15:43:30", None, "Iota", None, "SUCCESS"),
+    ("2026-03-05 19:26:37", None, "Ar 20", None, "SUCCESS"),                               # 초까지만 있는 이름
+    ("2026-03-06 11:26:10", None, "test", None, "FAIL"),                                   # 끝에 _1
+]
+LEGACY_FILES = [
+    "CH1_Ar_20_20251031_083000.txt", "CH1_Beta_5W_20251031_095712.txt", "CH1_Delta_20251104_195532.txt", "CH1_Gamma_20251104_210719.txt",
+    "CH1_Eps_20251105_095017.txt", "CH1_Zeta_1_20251106_100003_120.txt", "CH1_Eta_20251107_110008.txt", "CH1_Kappa_20251108_132011.txt",
+    "CH1_20251216_015910.txt", "CH1_Theta_20260305_153540_790.txt", "CH1_Iota_20260305_154328_328.txt", "CH1_Ar_20_20260305_192637.txt",
+    "CH1_test_20260306_112610_1.txt",
+]
+# 줄 강조 표본(정상 공정에 나오는 이름=값·정지 낱말, WARN 으로 시작하는 오류 낱말 줄)
+LEGACY_LINES = [
+    "[2025-11-04 21:07:19] [CH1:Logger] 새 로그 파일 시작",
+    "[2025-11-04 21:07:30] [CH1:PLC] poll ok plc_error=0, write_fail=0",
+    "[2025-11-04 21:07:31] [CH1:Process] state stopped=False",
+    "[2025-11-04 21:07:40] [CH1:Process] WARN: MFC 응답 오류 — 다시 시도",
+    "[2025-11-04 21:07:41] [CH1:Process] ⚠ Reflected 경고: 12.0 W",
+    "[2025-11-04 21:07:42] [CH1:Process] 압력 주의 구간",
+    "[2025-11-04 21:07:50] [CH1:Process] [ERROR] RF 연결 실패",
+    "[2025-11-04 21:17:19] [CH1:Camera] 카메라 녹화 정지",
+    "[2025-11-04 21:17:19] [CH1:Process] 정지 신호 수신됨",
+    "[2025-11-04 21:17:20] [CH1:Process] 공정 완료",
+]
+
+
+def make_legacy():
+    """옛 기록 표본(legacy/) — root/ 의 CSV 머리 줄·첫 값 줄, 엑셀 머리 3줄·첫 값 줄을 본떠 시각·이름·결과만 바꾼다."""
+    import csv
+    from openpyxl import Workbook, load_workbook
+    if LEG.exists():
+        shutil.rmtree(LEG)
+    with open(ROOT / "Sputter" / "Calib" / "Database" / "Ch1_log.csv", encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.reader(f))
+    head, base = rows[0], rows[1]
+    iT, iN, iR = head.index("Timestamp"), head.index("Process Name"), head.index("Result")
+    out = LEG / "Sputter" / "Calib" / "Database" / "Ch1_log.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(head)
+        for ts, _x, name, _xn, result in LEGACY_ROWS:
+            if ts is None:
+                continue
+            r = list(base)
+            r[iT], r[iN], r[iR] = ts, name, result
+            w.writerow(r)
+    wb0 = load_workbook(ROOT / "Process_log" / "CH1.xlsx")
+    wb = Workbook()
+    wb.remove(wb.active)
+    for ws0 in wb0:
+        ws = wb.create_sheet(ws0.title)
+        for r in range(1, 4):
+            for c in range(1, ws0.max_column + 1):
+                ws.cell(r, c, ws0.cell(r, c).value)
+        if ws0.title != "Main Process":
+            continue
+        names = [ws0.cell(2, c).value for c in range(1, ws0.max_column + 1)]
+        cD, cN = names.index("날짜") + 1, names.index("Process Name") + 1
+        k = 4
+        for _ts, at, name, xname, _result in LEGACY_ROWS:
+            if at is None:
+                continue
+            for c in range(1, ws0.max_column + 1):
+                ws.cell(k, c, ws0.cell(4, c).value)
+            ws.cell(k, cD, _dt.datetime(at.year, at.month, at.day, at.hour, at.minute, at.second)).number_format = "YYYY-MM-DD HH:MM:SS"
+            ws.cell(k, cN, xname or name)
+            k += 1
+    out = LEG / "Process_log" / "CH1.xlsx"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(out)
+    d = LEG / "Sputter" / "Logs" / "CH1&2" / "CH1"
+    d.mkdir(parents=True, exist_ok=True)
+    for name in LEGACY_FILES:
+        body = LEGACY_LINES if "Gamma" in name else ["[CH1:Logger] 새 로그 파일 시작", "[CH1:Process] 공정 완료"]
+        (d / name).write_bytes("".join(x + "\n" for x in body).encode("utf-8"))      # 줄 끝 LF(v1 과 같게 — OS 와 무관)
+    (d / "CH1_Nu_0.5.txt").write_bytes("머리 없이 쓰인 줄\n[CH1:Process] 공정 완료\n".encode("utf-8"))   # 이름·머리 모두 시각 없음
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", default=str(HERE.parents[3] / "Chamber.Total_program"))
     ap.add_argument("--ref", default="origin/main")
+    ap.add_argument("--legacy", action="store_true", help="legacy/ 만 다시 만든다(root/ 그대로)")
     a = ap.parse_args()
+    if a.legacy:
+        make_legacy()
+        for f in sorted(LEG.rglob("*")):
+            if f.is_file():
+                print(f.relative_to(LEG), f.stat().st_size)
+        return
     if ROOT.exists():
         shutil.rmtree(ROOT)
     tmp = Path(tempfile.mkdtemp(prefix="ch12-v1-"))
@@ -283,6 +388,7 @@ def main():
     (ROOT / "SOURCE.txt").write_text(f"Chamber.Total_program {a.ref} {sha} — scripts/fixtures/ch12-logs/make_fixture.py 로 만듦\n",
                                      encoding="utf-8")
     make_variants()
+    make_legacy()
     shutil.rmtree(tmp, ignore_errors=True)
     for f in sorted(ROOT.rglob("*")):
         if f.is_file():

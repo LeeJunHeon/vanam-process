@@ -8,7 +8,7 @@
 // W-23: 설정 설명(묶음 params desc — 장비와 같은 패턴)·표시 장비 ID 'CHK2' 노출도 본다(아래).
 // 예외(EXCEPT): CH1&2 가 같은 글을 쓰는 공유 파일의 글, v1 대조 시험·골든이 v1 과 같기를 요구하는 글. 하나라도 걸리면 exit 1.
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
@@ -134,7 +134,7 @@ const LISTS = [...["components/ops2/chk", "lib/ops2/chk", "components/ops2/ch12"
   join(root, "lib/ops2/chatText.ts"), join(root, "lib/ops2/chat.ts")];      // 웹 챗 문구(챔버K)
 {
   for (const f of LISTS) {
-    const rel = relative(root, f);
+    const rel = relative(root, f).split(sep).join("/");     // Windows 에서도 EXCEPT 의 / 경로와 맞게
     const src = readFileSync(f, "utf8");
     const sf = ts.createSourceFile(f, src, ts.ScriptTarget.Latest, true, f.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const lineOf = (n) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
@@ -242,7 +242,7 @@ const CHK2_EXCEPT = [
 ];
 let chk2Seen = 0;
 for (const f of CHK2_FILES) {
-  const rel = relative(root, f);
+  const rel = relative(root, f).split(sep).join("/");     // Windows 에서도 EXCEPT 의 / 경로와 맞게
   const src = readFileSync(f, "utf8");
   const sf = ts.createSourceFile(f, src, ts.ScriptTarget.Latest, true, f.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const look = (n, t) => {

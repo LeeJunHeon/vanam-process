@@ -42,7 +42,7 @@ def clean(o):
         return o
     return str(o)
 
-with tempfile.TemporaryDirectory() as tmp:
+with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:   # Windows: 장비 sim 이 연 로그 파일이 남아 지우기가 막혀도 결과는 그대로
     c = VirtualClock(start_wall=1_760_000_000.0)
     c.register()
     rig = Ch12FullRig(c, Path(tmp), cfg={"CAMERA_MIN_FREE_GB": 0.0, "CH2_SUPPORTS_THICKNESS": True}, robot_api=False)

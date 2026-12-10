@@ -1,0 +1,10 @@
+[2025-11-04 21:07:19] [CH1:Logger] 새 로그 파일 시작
+[2025-11-04 21:07:30] [CH1:PLC] poll ok plc_error=0, write_fail=0
+[2025-11-04 21:07:31] [CH1:Process] state stopped=False
+[2025-11-04 21:07:40] [CH1:Process] WARN: MFC 응답 오류 — 다시 시도
+[2025-11-04 21:07:41] [CH1:Process] ⚠ Reflected 경고: 12.0 W
+[2025-11-04 21:07:42] [CH1:Process] 압력 주의 구간
+[2025-11-04 21:07:50] [CH1:Process] [ERROR] RF 연결 실패
+[2025-11-04 21:17:19] [CH1:Camera] 카메라 녹화 정지
+[2025-11-04 21:17:19] [CH1:Process] 정지 신호 수신됨
+[2025-11-04 21:17:20] [CH1:Process] 공정 완료

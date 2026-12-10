@@ -4,6 +4,7 @@
 // 시각은 모두 '벽시계 ms' — 장비 노트북(v1)이 시간대 없이 쓴 날짜·시각을 Date.UTC 로 숫자로만 바꾼 값(9시간 밀림 없음). 보일 때도 UTC 로 읽는다.
 // 정본(Chamber.Total_program main):
 //   상세 txt  runtime/chamber_runtime.py _open_run_log — (dir / f"CH{n}_{safe}_{YYYYMMDD_HHMMSS_mmm}").with_suffix(".txt"),
+//             옛 이름(2025-10-29~2026-05-29)은 ms 가 없거나(CH1_Ar_20_20260305_192637), 이름이 없거나(CH1_20251216_015910), 끝에 _1~_99 가 붙는다.
 //             머리 '# ==== Sputter Run ====' · '# started_at = <isoformat>' · '# process_name = …', 끝 '# ==== END ===='.
 //             공정 이름에 점이 있으면 with_suffix 가 마지막 점 뒤(시각 포함)를 잘라 'CH1_Ar20_O2_1.txt' 하나에 여러 공정이 이어 쓰인다.
 //   PC log    runtime/plasma_cleaning_runtime.py _open_run_log — PC_{YYYYMMDD_HHMMSS}_CH{n}.log (시작 시각)
@@ -22,8 +23,18 @@ export type DetailFile = {
   name: string;               // 공정 이름(파일 이름 또는 구간 머리 process_name) — PC 는 'Plasma Cleaning'
 };
 
-export const RE_RUN = /^CH([12])_(.+)_(\d{8})_(\d{6})_(\d{3})\.txt$/;
-export const RE_RUN_DOT = /^CH([12])_(.+)\.txt$/;             // RE_RUN 이 아닌 것 — 시각이 잘린 점 이름 파일
+/** CH{n}_[{이름}_]{YYYYMMDD}_{HHMMSS}[_{mmm}][_{k}].txt — 이름은 비어도 되고, mmm 은 3자리, k 는 1~2자리.
+ *  이름은 욕심껏 잡아 시각은 맨 뒤의 날짜·시각이 된다('CH1_Ar_20_20260305_192637.txt' → 이름 Ar_20) */
+export const RE_RUN = /^CH([12])_(?:(.+)_)?(\d{8})_(\d{6})(?:_(\d{3}))?(?:_(\d{1,2}))?\.txt$/;
+export const RE_RUN_DOT = /^CH([12])_(.+)\.txt$/;             // 이름에 시각이 없는 파일(점 이름 등) — 머리 구간으로 나눈다
+
+/** 파일 이름의 시각(벽시계 ms) — 규칙에 안 맞거나 날짜가 틀리면 NaN */
+export function runNameTime(f: string): { ch: 1 | 2; name: string; t: number } | null {
+  const m = RE_RUN.exec(f);
+  if (!m) return null;
+  const t = wallOf(m[3], m[4], m[5] ?? "0");
+  return Number.isFinite(t) ? { ch: +m[1] as 1 | 2, name: m[2] ?? "", t } : null;
+}
 export const RE_PC = /^PC_(\d{8})_(\d{6})_CH([12])\.log$/;
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -31,24 +42,37 @@ const two = (n: number) => String(n).padStart(2, "0");
 /** "20261102","090001","234" → 벽시계 ms */
 export function wallOf(ymd: string, hms: string, ms = "0"): number {
   const y = +ymd.slice(0, 4), mo = +ymd.slice(4, 6), d = +ymd.slice(6, 8), h = +hms.slice(0, 2), mi = +hms.slice(2, 4), s = +hms.slice(4, 6);
-  if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h <= 23 && mi <= 59 && s <= 60)) return NaN;
-  return Date.UTC(y, mo - 1, d, h, mi, s, +ms);
+  if (!(y >= 2000 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h <= 23 && mi <= 59 && s <= 59)) return NaN;
+  const v = Date.UTC(y, mo - 1, d, h, mi, s, +ms);
+  return new Date(v).getUTCDate() === d ? v : NaN;            // 2월 30일 같은 날짜는 시각 없음
 }
 
-/** "2026-11-02 09:00:00" · "2026-11-02T09:00:00.123456" · "2026-11-02" → 벽시계 ms(소수 초는 ms 까지, 넘는 자리는 버림) */
+/** "2026-11-02 09:00:00" · "2026-11-02T09:00:00.123456" · "2025-10-31 9:57" · "2026-11-02" → 벽시계 ms(소수 초는 ms 까지, 넘는 자리는 버림) */
 export function parseWall(text: string): number {
+  return wallRange(text).t;
+}
+
+/** 글 시각 → 시각 범위 [t, end]. 초가 있으면 [t, t], 분까지면 [t, t+59.999초], 날짜만이면 그날 하루.
+ *  prec 는 화면에 보일 자리('s' 초까지 · 'm' 분까지 · 'd' 날짜만) */
+export function wallRange(text: string): { t: number; end: number; prec: "s" | "m" | "d" } {
   const m = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?\s*$/.exec(text ?? "");
-  if (!m) return NaN;
+  if (!m) return { t: NaN, end: NaN, prec: "s" };
   const ms = m[7] ? +(m[7] + "00").slice(0, 3) : 0;
   const v = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0), ms);
-  return Number.isFinite(v) ? v : NaN;
+  if (!Number.isFinite(v)) return { t: NaN, end: NaN, prec: "s" };
+  const prec = m[6] !== undefined ? "s" : m[4] !== undefined ? "m" : "d";
+  return { t: v, end: v + (prec === "s" ? 0 : prec === "m" ? 59_999 : 86_399_999), prec };
 }
 
-/** 벽시계 ms → "YYYY-MM-DD HH:MM:SS"(ms 가 있으면 .mmm 까지 — withMs) */
-export function wallText(t: number, withMs = false): string {
+/** 벽시계 ms → "YYYY-MM-DD HH:MM:SS"(ms 가 있으면 .mmm 까지 — withMs). prec 'm' 은 분까지, 'd' 는 날짜만 */
+export function wallText(t: number, withMs = false, prec: "s" | "m" | "d" = "s"): string {
   if (!Number.isFinite(t)) return "";
   const d = new Date(t);
-  const s = `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`;
+  const day = `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}`;
+  if (prec === "d") return day;
+  const hm = `${day} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
+  if (prec === "m") return hm;
+  const s = `${hm}:${two(d.getUTCSeconds())}`;
   return withMs && d.getUTCMilliseconds() ? `${s}.${String(d.getUTCMilliseconds()).padStart(3, "0")}` : s;
 }
 
@@ -61,7 +85,8 @@ export function excelWall(v: unknown): number {
   return Number.isFinite(ms) ? Math.round(ms / 1000) * 1000 : NaN;
 }
 
-/** 폴더 하나의 파일 이름들 → 상세 파일(점 이름 파일은 구간을 모르면 빼고 dotted 로 돌려준다 — store 가 구간을 읽어 붙인다) */
+/** 폴더 하나의 파일 이름들 → 상세 파일. 이름에 맞는 시각이 있으면 그 시각으로 한 줄(내용은 읽지 않는다).
+ *  이름에 시각이 없는 파일은 dotted 로 돌려준다 — store 가 머리 구간을 읽어 붙인다 */
 export function parseNames(src: Src, names: readonly string[]): { files: DetailFile[]; dotted: string[] } {
   const files: DetailFile[] = [], dotted: string[] = [];
   for (const f of names) {
@@ -72,9 +97,9 @@ export function parseNames(src: Src, names: readonly string[]): { files: DetailF
       continue;
     }
     const want = src === "ch1" ? "1" : "2";
-    const m = RE_RUN.exec(f);
+    const m = runNameTime(f);
     if (m) {
-      if (m[1] === want) files.push({ id: `${src}/${f}`, src, ch: +m[1] as 1 | 2, file: f, seg: null, t: wallOf(m[3], m[4], m[5]), name: m[2] });
+      if (String(m.ch) === want) files.push({ id: `${src}/${f}`, src, ch: m.ch, file: f, seg: null, t: m.t, name: m.name });
       continue;
     }
     const d = RE_RUN_DOT.exec(f);
@@ -108,10 +133,11 @@ export function segmentsOf(buf: Uint8Array): Segment[] {
   });
 }
 
-/** 점 이름 파일 구간 → 상세 파일 */
+/** 이름에 시각이 없는 파일의 구간 → 상세 파일. 머리가 없으면 파일 하나를 시각 없이(t NaN) 한 줄로 */
 export function segmentFiles(src: Src, file: string, segs: Segment[]): DetailFile[] {
   const ch = (src === "ch2" ? 2 : 1) as 1 | 2;
   const base = RE_RUN_DOT.exec(file)?.[2] ?? file;
+  if (!segs.length) return [{ id: `${src}/${file}`, src, ch, file, seg: null, t: NaN, name: base }];
   return segs.map((g) => ({ id: `${src}/${file}#${g.seg}`, src, ch, file, seg: g.seg, t: g.t, name: g.name || base }));
 }
 
@@ -141,7 +167,8 @@ export function parseCsv(text: string): string[][] {
 // ───────── 요약 표 ─────────
 export type Column = { name: string; unit?: string; group?: string };
 export type Core = { time: string; name: string; result: string; dur: string; pressure: string; gas: string; target: string; power: string };
-export type SumRow = { key: string; i: number; ch: 1 | 2; t: number; time: string; name: string; result: string; values: string[] };
+/** 요약 줄. t·end = 시각 범위(초까지 쓴 줄은 end = t, 분까지만 쓴 줄은 end = t+59.999초) */
+export type SumRow = { key: string; i: number; ch: 1 | 2; t: number; end: number; time: string; name: string; result: string; values: string[] };
 export type Table = { columns: Column[]; rows: SumRow[] };
 
 const idx = (cols: readonly Column[], ...names: string[]) => {
@@ -175,8 +202,9 @@ export function csvTable(text: string, ch: 1 | 2): Table {
   if (iT < 0) throw new Error("머리 줄에 Timestamp 열이 없음");
   const out: SumRow[] = rows.slice(1).map((r, k) => {
     const values = Array.from({ length: width }, (_, i) => r[i] ?? "");
-    const t = parseWall(values[iT]);
-    return { key: `c${ch}-${k}`, i: k, ch, t, time: wallText(t) || values[iT], name: iN >= 0 ? values[iN] : "", result: iR >= 0 ? values[iR].trim().toUpperCase() : "", values };
+    const w = wallRange(values[iT]);
+    return { key: `c${ch}-${k}`, i: k, ch, t: w.t, end: w.end, time: wallText(w.t, false, w.prec) || values[iT], name: iN >= 0 ? values[iN] : "",
+      result: iR >= 0 ? values[iR].trim().toUpperCase() : "", values };
   });
   return { columns, rows: out };
 }
@@ -184,6 +212,10 @@ export function csvTable(text: string, ch: 1 | 2): Table {
 /** 엑셀 값 → 글(날짜는 벽시계, 아주 작은 수는 지수) */
 export function cellText(v: unknown, dateCol: boolean): string {
   if (v === null || v === undefined) return "";
+  if (dateCol && typeof v === "string") {
+    const w = wallRange(v);
+    if (Number.isFinite(w.t)) return wallText(w.t, false, w.prec);
+  }
   if (dateCol || v instanceof Date) {
     const t = excelWall(v);
     if (Number.isFinite(t)) return wallText(t);
@@ -215,8 +247,10 @@ export function sheetTable(data: unknown[][], ch: 1 | 2, keyPrefix: string): Tab
   body.forEach((r, k) => {
     if (!r.some((v) => str(v) !== "")) return;
     const values = Array.from({ length: width }, (_, i) => cellText(r[i], i === iDate));
-    const t = excelWall(r[iDate]);
-    rows.push({ key: `${keyPrefix}-${k}`, i: k, ch, t, time: wallText(t) || values[iDate], name: iN >= 0 ? values[iN] : "", result: "SUCCESS", values });
+    const w = typeof r[iDate] === "string" ? wallRange(r[iDate] as string) : null;     // 글로 쓴 날짜는 분 단위일 수 있다
+    const t = w ? w.t : excelWall(r[iDate]);
+    rows.push({ key: `${keyPrefix}-${k}`, i: k, ch, t, end: w ? w.end : t, time: wallText(t, false, w?.prec) || values[iDate], name: iN >= 0 ? values[iN] : "",
+      result: "SUCCESS", values });
   });
   return { columns, rows };
 }
@@ -236,30 +270,20 @@ function lastAtOrBefore(files: readonly { t: number }[], hi: number): number {
 const byTime = <T extends { t: number }>(a: readonly T[]) =>
   a.map((x, k) => ({ x, k })).filter(({ x }) => Number.isFinite(x.t)).sort((p, q) => p.x.t - q.x.t || p.k - q.k).map(({ x }) => x);
 
-/** 전체 요약 줄: (앞 줄 시각+2초) < 파일 시각 ≤ (그 줄 시각+2초) 중 가장 늦은 파일. 앞 줄 = 같은 CSV 의 시각 순 바로 앞 줄 */
-export function matchSummary(rows: readonly SumRow[], files: readonly DetailFile[]): Map<string, DetailFile | null> {
-  const fs = byTime(files), rs = byTime(rows), out = new Map<string, DetailFile | null>();
-  rs.forEach((r, k) => {
-    const lo = k > 0 ? rs[k - 1].t + SLACK : -Infinity, hi = r.t + SLACK;
-    const j = lastAtOrBefore(fs, hi);
-    out.set(r.key, j >= 0 && fs[j].t > lo ? fs[j] : null);
-  });
-  for (const r of rows) if (!out.has(r.key)) out.set(r.key, null);
-  return out;
-}
-
-/** 성공 요약 Main Process 줄: 전체 요약에서 같은 이름·SUCCESS·시각 ≤ 그 줄인 가장 늦은 줄을 찾아 그 줄의 파일(그 줄 시각이 드물게 끝 시각이어도) */
-export function matchMain(rows: readonly SumRow[], csv: readonly SumRow[], csvMatch: Map<string, DetailFile | null>): Map<string, { file: DetailFile | null; via: SumRow | null }> {
-  const ok = byTime(csv.filter((c) => c.result === "SUCCESS"));
-  const out = new Map<string, { file: DetailFile | null; via: SumRow | null }>();
+/** CH1·CH2 요약 줄(전체 요약 CSV 줄과 성공 요약 Main Process 줄을 한 시간 줄에 — 같은 챔버) → 상세 파일. 이름은 보지 않는다.
+ *  줄 r: hi = r 범위 끝 + 2초, lo = (범위 끝이 r 시작보다 앞인 줄들의 범위 끝 중 가장 늦은 것) + 2초(그런 줄이 없으면 제한 없음).
+ *  상세 파일 = lo < 파일 시각 ≤ hi 중 가장 늦은 것, 없으면 null.
+ *  범위가 겹치는 줄(같은 공정이 CSV·엑셀에, 또는 CSV 에 분 단위·초 단위로 두 번)은 서로를 앞 줄로 보지 않아 같은 파일을 얻는다. */
+export function matchRows(rows: readonly SumRow[], files: readonly DetailFile[]): Map<string, DetailFile | null> {
+  const fs = byTime(files), out = new Map<string, DetailFile | null>();
+  const ends = rows.map((r) => r.end).filter((e) => Number.isFinite(e)).sort((a, b) => a - b);
   for (const r of rows) {
-    let via: SumRow | null = null;
-    if (Number.isFinite(r.t)) {
-      for (let k = ok.length - 1; k >= 0; k--) {
-        if (ok[k].t <= r.t && ok[k].name.trim() === r.name.trim()) { via = ok[k]; break; }
-      }
-    }
-    out.set(r.key, { file: via ? csvMatch.get(via.key) ?? null : null, via });
+    if (!Number.isFinite(r.t) || !Number.isFinite(r.end)) { out.set(r.key, null); continue; }
+    let lo = 0, up = ends.length - 1, k = -1;                      // r.t 보다 앞인 범위 끝 중 마지막
+    while (lo <= up) { const m = (lo + up) >> 1; if (ends[m] < r.t) { k = m; lo = m + 1; } else up = m - 1; }
+    const low = k >= 0 ? ends[k] + SLACK : -Infinity, hi = r.end + SLACK;
+    const j = lastAtOrBefore(fs, hi);
+    out.set(r.key, j >= 0 && fs[j].t > low ? fs[j] : null);
   }
   return out;
 }
@@ -355,12 +379,25 @@ export function parseId(id: string): { src: Src; file: string; seg: number | nul
   if (!m) return null;
   const [, src, file, seg] = m;
   if (file.startsWith(".") || file.includes("..")) return null;
-  const okName = src === "pc" ? RE_PC.test(file) : RE_RUN.test(file) ? !seg : RE_RUN_DOT.test(file);
+  const okName = src === "pc" ? RE_PC.test(file) : runNameTime(file) ? !seg : RE_RUN_DOT.test(file);
   if (!okName) return null;
   if (src !== "pc" && file.slice(2, 3) !== src.slice(2)) return null;
   return { src: src as Src, file, seg: seg ? +seg : null };
 }
 
-/** 줄 강조 — 오류·실패·경고 */
+/** 줄 강조 — 오류·실패(alarm)·경고(warn)·머리(head). 화면(Ch12LogFiles)이 그대로 쓴다.
+ *  - 'plc_error=0'·'write_fail=0'·'stopped=False' 같은 이름=값 은 낱말로 치지 않는다(지운 뒤 본다).
+ *  - 경고는 WARN·경고·주의만(정지·stop 은 정상 끝 줄에도 나온다 — '카메라 녹화 정지'·'정지 신호 수신됨').
+ *  - 시각·[CH1:…] 머리 뒤 글이 WARN 으로 시작하면 오류 낱말이 있어도 경고. */
 export const LINE_ALARM = /error|fail|exception|traceback|실패|오류|에러|❌|중단/i;
-export const LINE_WARN = /warn|경고|⚠|주의|stop|정지/i;
+export const LINE_WARN = /warn|경고|주의/i;
+const KV = /[A-Za-z_][\w.]*\s*=\s*[^\s,;)\]]*/g;
+const LEAD = /^(?:\s*\[(?:[\d\-:. T,]+|CH\d[^\]]*)\]\s*)*/;
+const WARN_START = /^(?:\w+:\s*)?\[?\s*warn(?:ing)?\b/i;
+export function lineLevel(text: string): "alarm" | "warn" | "head" | "" {
+  const body = text.replace(KV, " ");
+  if (WARN_START.test(text.replace(LEAD, ""))) return "warn";
+  if (LINE_ALARM.test(body)) return "alarm";
+  if (LINE_WARN.test(body)) return "warn";
+  return text.startsWith("#") ? "head" : "";
+}
