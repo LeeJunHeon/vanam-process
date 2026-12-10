@@ -303,6 +303,149 @@ export function matchPc(rows: readonly SumRow[], files: readonly DetailFile[]): 
   return out;
 }
 
+// ───────── 비고 — 공정 하나에 비고 하나(키 규칙·주인 찾기) ─────────
+// 파일 키 'f:{상세 파일 id}'(구간이면 #구간까지, Plasma Cleaning 포함) · 줄 키 'r:{챔버}@{줄 시작 시각 YYYY-MM-DDTHH:MM:SS.mmm}'
+// (챔버 = ch1·ch2, Plasma Cleaning 줄은 pc1·pc2). 줄 번호·목록 순서는 쓰지 않는다(시간이 지나도 같은 키).
+// 한 공정 = 찾기 규칙(matchRows·matchPc)으로 같은 상세 파일에 이어진 줄들. 파일이 없는 줄은 시각 범위가 겹치는 줄들(서로를 앞 줄로
+// 보지 않는 줄들 — 이어서 겹치면 한 공정)이고, 그 줄들이 겹치는 파일 있는 공정이 하나뿐이면 그 공정에 든다.
+// 후보 = [줄 키(오름차순), 파일 키] — 요약 줄이 있는 공정은 줄 키에, 파일만 있는 공정은 파일 키에 저장한다(첫 후보 = noteKey).
+//   줄 키 먼저인 까닭: 자기 상세 파일이 아직 복사되지 않은 줄(최대 10분)은 찾기 규칙상 앞의 '요약 줄 없는 파일'로 이어질 수 있고,
+//   NAS 의 옛 상세 파일을 정리하면 파일 키는 사라진다. 줄 키는 파일과 무관하게 그대로다.
+// 비고의 주인(noteOwner — 목록·비고 읽기·쓰기가 같이 쓴다):
+//   ① 비고 키가 어떤 공정의 후보와 정확히 같으면 그 공정
+//   ② 줄 키(r:{챔버}@T)인데 같은 키가 없으면 같은 챔버 줄 가운데 시작 ≤ T ≤ 범위 끝인 줄의 공정 — 여러 공정에 걸리면 시작이 T 에 가장
+//      가까운 줄, 같으면 줄 키 순, 그래도 같으면 공정 후보 순(늘 같은 답 — 줄 입력 순서와 무관). 전체 요약 CSV 를 엑셀로 저장해 초가 사라져도
+//      (분 단위 줄 — 범위 1분) 그 공정의 비고가 남는다
+//   ③ 그래도 없으면 주인 없음 — 어디에도 보이지 않고 DB 에서 지우지도 않는다
+// 한 공정에 비고가 여럿이면(pickNote) 후보 순서대로 정확히 같은 키 먼저, 다음은 범위로 찾은 것 가운데 고친 시각이 최신인 것.
+export const NOTE_KEY = /^(?:f:(?:ch1|ch2|pc)\/[^/\\]{1,255}|r:(?:ch1|ch2|pc1|pc2)@\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3})$/;
+export const fileNoteKey = (id: string) => `f:${id}`;
+export function rowNoteKey(tag: string, t: number): string | null {
+  return Number.isFinite(t) ? `r:${tag}@${new Date(t).toISOString().slice(0, 23)}` : null;
+}
+
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** 공정 줄 하나의 범위(주인 찾기용) */
+export type NoteSpan = { tag: string; t: number; end: number; key: string };
+/** 비고를 붙이는 공정 하나 — cands = [줄 키(오름차순), 파일 키(오름차순)], spans = 그 공정 줄들의 범위 */
+export type NoteProc = { cands: string[]; spans: NoteSpan[] };
+export type NoteGroups = {
+  procs: NoteProc[];
+  byRow: Map<string, NoteProc>;                                   // 요약 줄 key → 공정
+  byFile: Map<string, NoteProc>;                                  // 상세 파일 id → 공정
+  exact: Map<string, NoteProc>;                                   // 후보 키 → 공정
+  spansByTag: Map<string, (NoteSpan & { proc: NoteProc })[]>;     // 챔버 태그 → 줄 범위(시작 오름차순)
+};
+
+/** 요약 줄(한 시간 줄 — 같은 챔버, 또는 Plasma Cleaning 두 채널)과 찾은 파일 → 공정(비고 후보·줄 범위)과 주인 찾기 색인 */
+export function noteGroups(rows: readonly SumRow[], match: ReadonlyMap<string, DetailFile | null>, files: readonly DetailFile[],
+  tag: (r: SumRow) => string): NoteGroups {
+  const n = rows.length, up = Array.from({ length: n }, (_, i) => i);
+  const find = (i: number): number => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
+  const fileOf = rows.map((r) => match.get(r.key)?.id ?? null);
+  // 파일 있는 줄은 파일로 묶는다
+  const firstOfFile = new Map<string, number>();
+  fileOf.forEach((f, i) => { if (!f) return; const j = firstOfFile.get(f); if (j === undefined) firstOfFile.set(f, i); else up[find(i)] = find(j); });
+  // 겹치는 줄(같은 태그 — r1.t ≤ r2.end 이고 r2.t ≤ r1.end)
+  const ord = rows.map((_, i) => i).filter((i) => Number.isFinite(rows[i].t) && Number.isFinite(rows[i].end)).sort((a, b) => rows[a].t - rows[b].t || a - b);
+  const touch = new Map<number, Set<string>>();          // 파일 없는 줄 → 겹친 파일 있는 공정의 파일
+  for (let x = 0; x < ord.length; x++) {
+    const a = ord[x];
+    for (let y = x + 1; y < ord.length && rows[ord[y]].t <= rows[a].end; y++) {
+      const b = ord[y];
+      if (tag(rows[a]) !== tag(rows[b])) continue;
+      const fa = fileOf[a], fb = fileOf[b];
+      if (!fa && !fb) up[find(a)] = find(b);
+      else if (!fa || !fb) {
+        const [lone, f] = fa ? [b, fa] : [a, fb!];
+        if (!touch.has(lone)) touch.set(lone, new Set());
+        touch.get(lone)!.add(f);
+      }
+    }
+  }
+  // 파일 없는 묶음이 겹친 파일 공정이 하나뿐이면 그 공정에
+  const touchOfRoot = new Map<number, Set<string>>();
+  for (const [i, fs] of touch) {
+    const r = find(i);
+    if (fileOf[r]) continue;
+    if (!touchOfRoot.has(r)) touchOfRoot.set(r, new Set());
+    for (const f of fs) touchOfRoot.get(r)!.add(f);
+  }
+  for (const [r, fs] of touchOfRoot) if (fs.size === 1) up[find(r)] = find(firstOfFile.get([...fs][0])!);
+  // 묶음마다 공정
+  const members = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) { const r = find(i); if (!members.has(r)) members.set(r, []); members.get(r)!.push(i); }
+  const g: NoteGroups = { procs: [], byRow: new Map(), byFile: new Map(), exact: new Map(), spansByTag: new Map() };
+  const order = (p: NoteProc) => p.cands.join("\n");               // 같은 키가 두 공정의 후보면 늘 같은 쪽(줄 입력 순서와 무관)
+  const add = (proc: NoteProc) => {
+    g.procs.push(proc);
+    for (const k of proc.cands) { const o = g.exact.get(k); if (!o || order(proc) < order(o)) g.exact.set(k, proc); }
+    for (const s of proc.spans) {
+      if (!g.spansByTag.has(s.tag)) g.spansByTag.set(s.tag, []);
+      g.spansByTag.get(s.tag)!.push({ ...s, proc });
+    }
+  };
+  for (const ms of members.values()) {
+    const fs = [...new Set(ms.map((i) => fileOf[i]).filter((f): f is string => !!f))].sort();
+    const spans: NoteSpan[] = [];
+    for (const i of ms) {
+      const key = rowNoteKey(tag(rows[i]), rows[i].t);
+      if (key && Number.isFinite(rows[i].end)) spans.push({ tag: tag(rows[i]), t: rows[i].t, end: rows[i].end, key });
+    }
+    const rk = [...new Set(spans.map((s) => s.key))].sort();
+    const proc: NoteProc = { cands: [...rk, ...fs.map(fileNoteKey)], spans };
+    for (const i of ms) g.byRow.set(rows[i].key, proc);
+    for (const f of fs) g.byFile.set(f, proc);
+    add(proc);
+  }
+  for (const f of files) if (!g.byFile.has(f.id)) { const proc: NoteProc = { cands: [fileNoteKey(f.id)], spans: [] }; g.byFile.set(f.id, proc); add(proc); }
+  for (const l of g.spansByTag.values()) l.sort((a, b) => a.t - b.t || cmp(a.key, b.key) || cmp(order(a.proc), order(b.proc)));
+  return g;
+}
+
+const ROW_KEY = /^r:([a-z0-9]+)@(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3})$/;
+
+/** 비고 키 → 주인 공정(위 규칙 ①②③). 목록·비고 읽기·쓰기가 같이 쓴다 */
+export function noteOwner(key: string, g: NoteGroups): NoteProc | null {
+  const ex = g.exact.get(key);
+  if (ex) return ex;
+  const m = ROW_KEY.exec(key);
+  if (!m) return null;
+  const T = Date.parse(`${m[2]}Z`);
+  if (!Number.isFinite(T)) return null;
+  let best: (NoteSpan & { proc: NoteProc }) | null = null;
+  for (const s of g.spansByTag.get(m[1]) ?? []) {
+    if (s.t > T) break;                                          // 시작 오름차순
+    if (T > s.end) continue;
+    if (!best || s.t > best.t || (s.t === best.t && (cmp(s.key, best.key) || cmp(s.proc.cands.join("\n"), best.proc.cands.join("\n"))) < 0)) best = s;
+  }
+  return best?.proc ?? null;
+}
+
+/** 이 공정의 범위로 찾을 줄 키 비고의 머리 글(범위가 한 시각보다 넓은 줄만 — 시작·끝 키의 같은 앞부분). 쓰기·읽기가 DB 에서 모을 때 */
+export function spanPrefixes(proc: NoteProc): string[] {
+  const out = new Set<string>();
+  for (const s of proc.spans) {
+    if (!(s.end > s.t)) continue;
+    const a = s.key, b = rowNoteKey(s.tag, s.end) ?? a;
+    let k = 0;
+    while (k < a.length && a[k] === b[k]) k++;
+    out.add(a.slice(0, k));
+  }
+  return [...out].sort();
+}
+
+/** 한 공정에 걸린 비고 가운데 보이는 것 — 후보 순서대로 정확히 같은 키 먼저, 다음은 범위로 찾은 것 가운데 고친 시각이 최신인 것 */
+export function pickNote<N extends { key: string; updatedAt: string }>(cands: readonly string[], owned: readonly N[]): N | null {
+  for (const k of cands) { const n = owned.find((x) => x.key === k); if (n) return n; }
+  let best: N | null = null;
+  for (const n of owned) {
+    const t = Date.parse(n.updatedAt), bt = best ? Date.parse(best.updatedAt) : -Infinity;
+    if (!best || t > bt || (t === bt && n.key < best.key)) best = n;
+  }
+  return best;
+}
+
 // ───────── 핵심 열 ─────────
 const num = (s: string) => (s !== "" && Number.isFinite(+s) ? +s : NaN);
 const nz = (s: string) => s !== "" && !(Number.isFinite(+s) && +s === 0);

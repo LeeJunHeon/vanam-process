@@ -12,8 +12,10 @@ import path from "node:path";
 import readExcelFile from "read-excel-file/node";
 import {
   coreOf, csvTable, filterCheck, matchPc, matchRows, newestFirst, pageOf, parseId, parseNames, passes, segmentFiles,
-  segmentsOf, sheetTable, wallText, type Column, type Core, type DetailFile, type Filter, type Segment, type Src, type SumRow, type Table, type View,
+  segmentsOf, sheetTable, wallText, NOTE_KEY, noteGroups, noteOwner, pickNote, spanPrefixes, type Column, type Core, type DetailFile, type Filter, type NoteProc, type Segment, type Src, type SumRow,
+  type Table, type View,
 } from "./core";
+import { checkText, NoteUnavailable, ownedNotes, saveNote, type Note, type NoteStore, type NoteTarget, type SaveResult } from "./note";
 
 export const DEFAULT_ROOT = "/data/vanam_sputter";
 export const MAX_TEXT = 2 * 1024 * 1024;
@@ -202,10 +204,17 @@ export async function detailFiles(src: Src): Promise<{ files: DetailFile[]; dott
 
 // ───────── 목록 ─────────
 export type FileRef = { id: string; file: string; seg: number | null; time: string };
-export type OutRow = { key: string; t: number; time: string; name: string; result: string; ch: 1 | 2; core: Core; values: string[]; file: FileRef | null };
+/** noteKey = 비고 후보의 첫 키(쓸 때 보내는 값 — 그 공정을 가리킨다, 없으면 비고를 붙일 수 없는 줄 — 요약 줄이 있는 공정은 줄 키,
+ *  파일만 있는 공정은 파일 키). note = 그 공정에 보이는 비고(core.noteOwner·pickNote) */
+export type OutRow = {
+  key: string; t: number; time: string; name: string; result: string; ch: 1 | 2; core: Core; values: string[]; file: FileRef | null;
+  noteKey: string | null; note: Note | null;
+};
+/** 비고 상태 — 표가 없거나 DB 가 안 되면 available false(로그는 그대로, 비고만 '사용할 수 없음') */
+export type NoteState = { available: boolean; reason: string };
 export type ListResult = {
   view: View; src: Src; columns: Column[]; rows: OutRow[]; total: number; page: number; pages: number; size: number;
-  sources: SourceStatus[]; notes: string[]; root: string;
+  sources: SourceStatus[]; notes: string[]; root: string; noteState: NoteState;
 };
 export const NO_TIME = "시각 없음";
 const ref = (f: DetailFile | null | undefined): FileRef | null => (f ? { id: f.id, file: f.file, seg: f.seg, time: wallText(f.t, true) || NO_TIME } : null);
@@ -221,55 +230,80 @@ function mergeTables(parts: Table[]): Table {
   return { columns: names.map((n) => meta.get(n)!), rows };
 }
 
-export async function listView(view: View, src: Src, f: Filter, page = 1, size = 50): Promise<ListResult | { error: string }> {
+/** 한 원본의 시간 줄 — CH1·CH2 는 전체 요약 줄 + 성공 요약 Main Process 줄(matchRows), Plasma Cleaning 은 두 엑셀의 PC 줄(matchPc).
+ *  세 보기·비고 읽기·쓰기가 모두 이것을 쓴다(같은 공정 = 같은 후보) */
+async function timeline(src: Src) {
+  const det = await detailFiles(src);
+  const ch = (src === "ch2" ? 2 : 1) as 1 | 2;
+  if (src !== "pc") {
+    const [c, x] = await Promise.all([csvOf(ch), xlsxOf(ch)]);
+    const csvRows = c.value?.rows ?? [], mainRows = x.value?.main.rows ?? [];
+    const match = matchRows([...csvRows, ...mainRows], det.files);
+    const groups = noteGroups([...csvRows, ...mainRows], match, det.files, () => src);
+    return { det, ch, c, x, xs: null, csvRows, mainRows, pc: null, match, groups };
+  }
+  const xs = await Promise.all([xlsxOf(1), xlsxOf(2)]);
+  const pc = mergeTables(xs.map((x) => x.value?.pc).filter((t): t is Table => !!t && t.columns.length > 0));
+  const match = matchPc(pc.rows, det.files);
+  const groups = noteGroups(pc.rows, match, det.files, (r) => `pc${r.ch}`);
+  return { det, ch, c: null, x: null, xs, csvRows: [] as SumRow[], mainRows: [] as SumRow[], pc, match, groups };
+}
+
+const NOTE_TIMEOUT_MS = 4000;
+const notePrefixes = (src: Src) => (src === "pc" ? ["f:pc/", "r:pc1@", "r:pc2@"] : [`f:${src}/`, `r:${src}@`]);
+const whyNot = (e: unknown) => (e instanceof NoteUnavailable ? e.message : "비고 읽기 실패");
+function timeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((ok, no) => {
+    const t = setTimeout(() => no(new NoteUnavailable("DB 응답 없음")), ms);
+    p.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); no(e); });
+  });
+}
+
+/** 이 원본의 비고 모두(DB 한 번) — 안 되면 빈 목록과 까닭 */
+async function loadNotes(store: NoteStore | null | undefined, src: Src): Promise<{ list: Note[]; state: NoteState }> {
+  if (!store) return { list: [], state: { available: false, reason: "비고 저장소가 연결되지 않음" } };
+  try {
+    return { list: await timeout(store.byPrefix(notePrefixes(src)), NOTE_TIMEOUT_MS), state: { available: true, reason: "" } };
+  } catch (e) {
+    return { list: [], state: { available: false, reason: whyNot(e) } };
+  }
+}
+
+export async function listView(view: View, src: Src, f: Filter, page = 1, size = 50, store?: NoteStore | null): Promise<ListResult | { error: string }> {
   const bad = filterCheck(f);
   if (bad) return { error: bad };
   if (view === "all" && src === "pc") return { error: "전체 요약은 CH1·CH2 만" };
   size = Math.min(200, Math.max(1, Math.floor(size) || 50));
-  const sources: SourceStatus[] = [];
-  const notes: string[] = [];
-  let table: Table = { columns: [], rows: [] };
-  let kind: "csv" | "main" | "pc" = "csv";
-  let match = new Map<string, DetailFile | null>();
-
-  const det = await detailFiles(src);
-  sources.push(det.status);
-  notes.push(...det.notes);
-  const ch = (src === "ch2" ? 2 : 1) as 1 | 2;
-
-  // CH1·CH2 — 전체 요약 줄과 성공 요약 Main Process 줄을 한 시간 줄에 놓고 같은 규칙으로 찾는다(세 보기 모두 같은 결과)
-  let csvRows: SumRow[] = [], mainRows: SumRow[] = [];
-  if (src !== "pc") {
-    const [c, x] = await Promise.all([csvOf(ch), xlsxOf(ch)]);
-    if (view === "success") sources.push(x.status, c.status);
-    else sources.push(c.status, x.status);
-    csvRows = c.value?.rows ?? [];
-    mainRows = x.value?.main.rows ?? [];
-    match = matchRows([...csvRows, ...mainRows], det.files);
-    if (view === "all") table = c.value ?? table;
-    else if (view === "success") { table = x.value?.main ?? table; kind = "main"; }
-  } else if (view === "success") {
-    const xs = await Promise.all([xlsxOf(1), xlsxOf(2)]);
-    sources.push(...xs.map((x) => x.status));
-    table = mergeTables(xs.map((x) => x.value?.pc).filter((t): t is Table => !!t && t.columns.length > 0));
-    kind = "pc";
-    match = matchPc(table.rows, det.files);
+  const [tl, nt] = await Promise.all([timeline(src), loadNotes(store, src)]);
+  const { det, groups, match } = tl;
+  const sources: SourceStatus[] = [det.status];
+  const notes: string[] = [...det.notes];
+  if (tl.c && tl.x) {
+    if (view === "success") sources.push(tl.x.status, tl.c.status);
+    else if (view === "all" || view === "files") sources.push(tl.c.status, tl.x.status);
+  } else if (tl.xs && view !== "all") sources.push(...tl.xs.map((x) => x.status));
+  // 비고마다 주인 공정(정확히 같은 키, 없으면 줄 범위) — 주인 없는 비고는 어디에도 보이지 않는다
+  const owned = new Map<NoteProc, Note[]>();
+  for (const n of nt.list) {
+    const p = noteOwner(n.key, groups);
+    if (!p) continue;
+    if (!owned.has(p)) owned.set(p, []);
+    owned.get(p)!.push(n);
   }
+  const noteOf = (p: NoteProc | undefined) => ({ noteKey: p?.cands[0] ?? null, note: p ? pickNote(p.cands, owned.get(p) ?? []) : null });
+  const keep = (rows: OutRow[], extra: (r: OutRow) => string) => {
+    const kept = newestFirst(rows.filter((r) => passes(f, r.t, r.result, r.name, `${extra(r)}\n${r.note?.text ?? ""}`)));
+    const pg = pageOf(kept, page, size);
+    return { rows: pg.items, total: pg.total, page: pg.page, pages: pg.pages };
+  };
 
   if (view === "files") {
     // 상세 파일 목록 — 결과는 그 파일을 찾은 요약 줄에서(전체 요약 줄 먼저, 없으면 성공 요약 줄, 둘 다 없으면 빈칸)
     const back = new Map<string, SumRow>();
-    if (src === "pc") {
-      const xs = await Promise.all([xlsxOf(1), xlsxOf(2)]);
-      sources.push(...xs.map((x) => x.status));
-      const pcRows = xs.flatMap((x) => x.value?.pc.rows ?? []);
-      for (const [k, fl] of matchPc(pcRows, det.files)) if (fl) back.set(fl.id, pcRows.find((r) => r.key === k)!);
-    } else {
-      const byKey = new Map([...csvRows, ...mainRows].map((r) => [r.key, r]));
-      for (const r of [...csvRows, ...mainRows]) {
-        const fl = match.get(r.key);
-        if (fl && !back.has(fl.id)) back.set(fl.id, byKey.get(r.key)!);
-      }
+    const sum = src === "pc" ? tl.pc!.rows : [...tl.csvRows, ...tl.mainRows];
+    for (const r of sum) {
+      const fl = match.get(r.key);
+      if (fl && !back.has(fl.id)) back.set(fl.id, r);
     }
     const columns: Column[] = [{ name: "시각" }, { name: "공정 이름" }, { name: "결과" }, { name: "파일" }, ...(src === "pc" ? [{ name: "챔버" }] : [])];
     const rows: OutRow[] = det.files.map((d) => {
@@ -279,20 +313,70 @@ export async function listView(view: View, src: Src, f: Filter, page = 1, size =
       const file = d.seg ? `${d.file} · 구간 ${d.seg}` : d.file;
       return { key: d.id, t: d.t, time, name: d.name, result, ch: d.ch,
         core: { time, name: d.name, result, dur: "", pressure: "", gas: "", target: "", power: "" },
-        values: [time, d.name, result, file, ...(src === "pc" ? [`CH${d.ch}`] : [])], file: ref(d) };
+        values: [time, d.name, result, file, ...(src === "pc" ? [`CH${d.ch}`] : [])], file: ref(d), ...noteOf(groups.byFile.get(d.id)) };
     });
-    const kept = newestFirst(rows.filter((r) => passes(f, r.t, r.result, r.name, r.file?.file ?? "")));
-    const pg = pageOf(kept, page, size);
-    return { view, src, columns, rows: pg.items, total: pg.total, page: pg.page, pages: pg.pages, size, sources, notes, root: rootDir() };
+    return { view, src, columns, ...keep(rows, (r) => r.file?.file ?? ""), size, sources, notes, root: rootDir(), noteState: nt.state };
   }
 
+  let table: Table = { columns: [], rows: [] };
+  let kind: "csv" | "main" | "pc" = "csv";
+  if (src === "pc") { table = tl.pc!; kind = "pc"; }
+  else if (view === "all") table = tl.c?.value ?? table;
+  else { table = tl.x?.value?.main ?? table; kind = "main"; }
   const rows: OutRow[] = table.rows.map((r) => ({
     key: r.key, t: r.t, time: r.time, name: r.name, result: r.result, ch: r.ch, core: coreOf(kind, table.columns, r), values: r.values,
-    file: ref(match.get(r.key) ?? null),
+    file: ref(match.get(r.key) ?? null), ...noteOf(groups.byRow.get(r.key)),
   }));
-  const kept = newestFirst(rows.filter((r) => passes(f, r.t, r.result, r.name)));
-  const pg = pageOf(kept, page, size);
-  return { view, src, columns: table.columns, rows: pg.items, total: pg.total, page: pg.page, pages: pg.pages, size, sources, notes, root: rootDir() };
+  return { view, src, columns: table.columns, ...keep(rows, () => ""), size, sources, notes, root: rootDir(), noteState: nt.state };
+}
+
+// ───────── 비고 읽기·쓰기(그 공정을 가리키는 키 하나 → 후보는 목록과 같은 규칙으로 서버가 구한다) ─────────
+const srcOfKey = (key: string): Src | null => {
+  const m = /^(?:f:(ch1|ch2|pc)\/|r:(ch1|ch2|pc)[12]?@)/.exec(key);
+  return m ? ((m[1] ?? m[2]) as Src) : null;
+};
+
+/** 키 하나 → 그 키의 주인 공정(core.noteOwner — 목록과 같은 규칙). 규칙 밖 키·주인 없는 키는 null */
+export async function noteTarget(key: unknown): Promise<(NoteTarget & { src: Src; cands: string[] }) | null> {
+  if (typeof key !== "string" || !NOTE_KEY.test(key)) return null;
+  const src = srcOfKey(key);
+  if (!src) return null;
+  const { groups } = await timeline(src);
+  const proc = noteOwner(key, groups);
+  if (!proc) return null;
+  return { src, cands: proc.cands, prefixes: spanPrefixes(proc), owns: (k: string) => noteOwner(k, groups) === proc };
+}
+
+export type NoteRead = { key: string; note: Note | null; noteState: NoteState };
+export async function readNote(key: unknown, store: NoteStore | null | undefined): Promise<NoteRead | { error: string; detail: string; status: number }> {
+  const t = await noteTarget(key);
+  if (!t) return { error: "bad_key", detail: "비고를 붙일 공정을 찾을 수 없음(규칙 밖 키)", status: 400 };
+  if (!store) return { key: t.cands[0], note: null, noteState: { available: false, reason: "비고 저장소가 연결되지 않음" } };
+  try {
+    const ns = await timeout(ownedNotes(store, t), NOTE_TIMEOUT_MS);
+    return { key: t.cands[0], note: pickNote(t.cands, ns), noteState: { available: true, reason: "" } };
+  } catch (e) {
+    return { key: t.cands[0], note: null, noteState: { available: false, reason: whyNot(e) } };
+  }
+}
+
+/** 쓰기 — 본문 { key, text, prev: { key, updatedAt } | null } */
+export async function writeNote(body: unknown, who: string, store: NoteStore | null | undefined): Promise<SaveResult> {
+  const b = (body && typeof body === "object" ? body : {}) as { key?: unknown; text?: unknown; prev?: unknown };
+  const p = b.prev as { key?: unknown; updatedAt?: unknown } | null | undefined;
+  if (p !== null && !(p && typeof p === "object" && typeof p.key === "string" && typeof p.updatedAt === "string" && Number.isFinite(Date.parse(p.updatedAt)))) {
+    return { ok: false, status: 400, error: "bad_prev", detail: "prev 는 null 또는 { key, updatedAt }" };
+  }
+  const bad = checkText(b.text);
+  if (bad) return { ok: false, status: 400, error: "bad_text", detail: bad };
+  const t = await noteTarget(b.key);
+  if (!t) return { ok: false, status: 400, error: "bad_key", detail: "비고를 붙일 공정을 찾을 수 없음(규칙 밖 키)" };
+  if (!store) return { ok: false, status: 503, error: "unavailable", detail: "비고를 사용할 수 없음(비고 저장소가 연결되지 않음)" };
+  try {
+    return await timeout(saveNote(store, t, b.text as string, p ? { key: p.key as string, updatedAt: p.updatedAt as string } : null, who), NOTE_TIMEOUT_MS * 2);
+  } catch (e) {
+    return { ok: false, status: 503, error: "unavailable", detail: `비고를 사용할 수 없음(${whyNot(e)})` };
+  }
 }
 
 // ───────── 상세 내용 ─────────

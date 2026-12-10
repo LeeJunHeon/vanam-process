@@ -615,3 +615,18 @@ model Ops2Recipe {
   @@map("ops2_recipe")
   @@schema("process")
 }
+
+// 챔버12 로그 파일(기록 > 로그 파일) 비고 — 공정 하나에 비고 하나(웹에서 적고 고친다. NAS 의 로그·엑셀 파일에는 쓰지 않는다).
+// key: 줄 키 'r:{ch1|ch2|pc1|pc2}@{줄 시작 시각}'(요약 줄이 있는 공정) 또는 파일 키 'f:{상세 파일 id}'(파일만 있는 공정) — 규칙은
+// lib/ops2/ch12/logfiles/core.ts noteGroups·noteOwner·note.ts
+model Ops2Ch12Note {
+  key       String   @id
+  text      String
+  createdBy String   @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedBy String   @map("updated_by")
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("ops2_ch12_note")
+  @@schema("process")
+}
