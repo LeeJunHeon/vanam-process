@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth-helpers";
 import { listView } from "@/lib/ops2/ch12/logfiles/store";
+import { dbNoteStore } from "@/lib/ops2/ch12/logfiles/noteDb";
 import type { Src, View } from "@/lib/ops2/ch12/logfiles/core";
 
 export const runtime = "nodejs";
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
   if (!SRCS.includes(src)) return NextResponse.json({ error: "bad_query", detail: `src 는 ${SRCS.join("·")}` }, { status: 400 });
   const page = Number(q.get("page") ?? 1), size = Number(q.get("size") ?? 50);
   const r = await listView(view, src, { from: q.get("from"), to: q.get("to"), result: q.get("result"), q: q.get("q") },
-    Number.isFinite(page) ? page : 1, Number.isFinite(size) ? size : 50);
+    Number.isFinite(page) ? page : 1, Number.isFinite(size) ? size : 50, dbNoteStore);
   if ("error" in r) return NextResponse.json({ error: "bad_query", detail: r.error }, { status: 400 });
   return NextResponse.json(r, { headers: { "Cache-Control": "no-store" } });
 }

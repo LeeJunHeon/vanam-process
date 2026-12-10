@@ -303,6 +303,68 @@ export function matchPc(rows: readonly SumRow[], files: readonly DetailFile[]): 
   return out;
 }
 
+// ───────── 비고 — 공정 하나에 비고 하나(키 규칙) ─────────
+// 파일 키 'f:{상세 파일 id}'(구간이면 #구간까지, Plasma Cleaning 포함) · 줄 키 'r:{챔버}@{줄 시작 시각 YYYY-MM-DDTHH:MM:SS.mmm}'
+// (챔버 = ch1·ch2, Plasma Cleaning 줄은 pc1·pc2). 줄 번호·목록 순서는 쓰지 않는다(시간이 지나도 같은 키).
+// 한 공정 = 찾기 규칙(matchRows·matchPc)으로 같은 상세 파일에 이어진 줄들. 파일이 없는 줄은 시각 범위가 겹치는 줄들(서로를 앞 줄로
+// 보지 않는 줄들 — 이어서 겹치면 한 공정)이고, 그 줄들이 겹치는 파일 있는 공정이 하나뿐이면 그 공정에 든다.
+// 후보 = [파일 키, 줄 키(오름차순)] — 어느 보기에서 봐도 같은 순서. 읽기는 후보 순서대로 처음 있는 비고, 쓰기는 첫 후보에(note.ts).
+export const NOTE_KEY = /^(?:f:(?:ch1|ch2|pc)\/[^/\\]{1,255}|r:(?:ch1|ch2|pc1|pc2)@\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3})$/;
+export const fileNoteKey = (id: string) => `f:${id}`;
+export function rowNoteKey(tag: string, t: number): string | null {
+  return Number.isFinite(t) ? `r:${tag}@${new Date(t).toISOString().slice(0, 23)}` : null;
+}
+
+/** 요약 줄(한 시간 줄 — 같은 챔버, 또는 Plasma Cleaning 두 채널)과 찾은 파일 → 줄마다·파일마다 비고 후보 키 */
+export function noteGroups(rows: readonly SumRow[], match: ReadonlyMap<string, DetailFile | null>, files: readonly DetailFile[],
+  tag: (r: SumRow) => string): { byRow: Map<string, string[]>; byFile: Map<string, string[]> } {
+  const n = rows.length, up = Array.from({ length: n }, (_, i) => i);
+  const find = (i: number): number => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
+  const fileOf = rows.map((r) => match.get(r.key)?.id ?? null);
+  // 파일 있는 줄은 파일로 묶는다
+  const firstOfFile = new Map<string, number>();
+  fileOf.forEach((f, i) => { if (!f) return; const j = firstOfFile.get(f); if (j === undefined) firstOfFile.set(f, i); else up[find(i)] = find(j); });
+  // 겹치는 줄(같은 태그 — r1.t ≤ r2.end 이고 r2.t ≤ r1.end)
+  const ord = rows.map((_, i) => i).filter((i) => Number.isFinite(rows[i].t) && Number.isFinite(rows[i].end)).sort((a, b) => rows[a].t - rows[b].t || a - b);
+  const touch = new Map<number, Set<string>>();          // 파일 없는 줄 → 겹친 파일 있는 공정의 파일
+  for (let x = 0; x < ord.length; x++) {
+    const a = ord[x];
+    for (let y = x + 1; y < ord.length && rows[ord[y]].t <= rows[a].end; y++) {
+      const b = ord[y];
+      if (tag(rows[a]) !== tag(rows[b])) continue;
+      const fa = fileOf[a], fb = fileOf[b];
+      if (!fa && !fb) up[find(a)] = find(b);
+      else if (!fa || !fb) {
+        const [lone, f] = fa ? [b, fa] : [a, fb!];
+        if (!touch.has(lone)) touch.set(lone, new Set());
+        touch.get(lone)!.add(f);
+      }
+    }
+  }
+  // 파일 없는 묶음이 겹친 파일 공정이 하나뿐이면 그 공정에
+  const touchOfRoot = new Map<number, Set<string>>();
+  for (const [i, fs] of touch) {
+    const r = find(i);
+    if (fileOf[r]) continue;
+    if (!touchOfRoot.has(r)) touchOfRoot.set(r, new Set());
+    for (const f of fs) touchOfRoot.get(r)!.add(f);
+  }
+  for (const [r, fs] of touchOfRoot) if (fs.size === 1) up[find(r)] = find(firstOfFile.get([...fs][0])!);
+  // 묶음마다 후보
+  const members = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) { const r = find(i); if (!members.has(r)) members.set(r, []); members.get(r)!.push(i); }
+  const byRow = new Map<string, string[]>(), byFile = new Map<string, string[]>();
+  for (const ms of members.values()) {
+    const fs = [...new Set(ms.map((i) => fileOf[i]).filter((f): f is string => !!f))];
+    const rk = [...new Set(ms.map((i) => rowNoteKey(tag(rows[i]), rows[i].t)).filter((k): k is string => !!k))].sort();
+    const cands = [...fs.sort().map(fileNoteKey), ...rk];
+    for (const i of ms) byRow.set(rows[i].key, cands);
+    for (const f of fs) byFile.set(f, cands);
+  }
+  for (const f of files) if (!byFile.has(f.id)) byFile.set(f.id, [fileNoteKey(f.id)]);
+  return { byRow, byFile };
+}
+
 // ───────── 핵심 열 ─────────
 const num = (s: string) => (s !== "" && Number.isFinite(+s) ? +s : NaN);
 const nz = (s: string) => s !== "" && !(Number.isFinite(+s) && +s === 0);

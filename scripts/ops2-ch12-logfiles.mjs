@@ -11,6 +11,8 @@
 //  4) 머리글 이름 기준: 열 순서를 바꾸고 새 열을 끼운 CSV·엑셀(variants/)에서 같은 결과
 //  5) 상세 내용: 2 MB 까지 통째·넘으면 끝 2 MB + 생략, 원본 내려받기, 앞·뒤 파일
 //  6) 경로 차단(규칙 밖 이름·폴더 밖 링크)·폴더 없음·권한 없음·깨진 파일(직전 정상 값 유지)
+//  7) 비고(note.ts·store — 메모리 저장소로): 후보 키·읽기 순서·옮겨 쓰기·먼저 고친 경우·빈 글 삭제·길이·규칙 밖 값 거부·
+//     시각 글이 다른 CSV·엑셀 줄의 같은 비고·비고 검색·파일이 나중에 생긴 줄·목록 한 번에 DB 한 번·표가 없을 때 로그는 그대로 — 표로 출력
 // 다른 것이 하나라도 있으면 exit 1.
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync, promises as fsp } from "node:fs";
@@ -28,7 +30,7 @@ const OUT = join(cache, "store.mjs");
 const probe = process.argv.indexOf("--tz-probe");
 if (probe < 0) {
   await esbuild.build({
-    stdin: { resolveDir: root, loader: "ts", contents: `export * from "./lib/ops2/ch12/logfiles/store"; export * as __core from "./lib/ops2/ch12/logfiles/core";` },
+    stdin: { resolveDir: root, loader: "ts", contents: `export * from "./lib/ops2/ch12/logfiles/store"; export * as __core from "./lib/ops2/ch12/logfiles/core"; export * as __note from "./lib/ops2/ch12/logfiles/note";` },
     bundle: true, platform: "node", format: "esm", outfile: OUT, external: ["read-excel-file", "read-excel-file/*"], logLevel: "error",
   });
 }
@@ -316,12 +318,147 @@ S.clearCaches();
 const br2 = await S.listView("all", "ch1", {}, 1, 50);
 check("깨진 파일: 직전 정상 값이 없으면 줄 없이 broken", br2.total === 0 && st(br2, "csv1").state === "broken" && !st(br2, "csv1").stale, st(br2, "csv1"));
 
+// ───────── 7) 비고 ─────────
+const NT = [];
+const nt = (label, rule, got, exp) => { const g = JSON.stringify(got ?? null), e = JSON.stringify(exp ?? null); NT.push({ label, rule, exp: e, got: g, ok: g === e }); };
+const N = copyRoot("note");
+pointTo(N);
+const mem = S.__note.memoryNoteStore();
+const at = (rows, time, name, i = 0) => byKey(rows, time, name, i);
+const tgt = async (key) => (await S.noteTarget(key))?.cands ?? null;
+let nAll = await S.listView("all", "ch1", {}, 1, 50, mem), nSuc = await S.listView("success", "ch1", {}, 1, 50, mem), nF = await S.listView("files", "ch1", {}, 1, 50, mem);
+const AR = "f:ch1/CH1_Ar_20_20261102_090001_234.txt";
+nt("CH1 09:00 Ar 20 — 전체 요약·성공 요약·상세 파일 줄", "세 보기의 noteKey = 파일 키",
+  [at(nAll.rows, "2026-11-02 09:00:00", "Ar 20").noteKey, at(nSuc.rows, "2026-11-02 09:00:00", "Ar 20").noteKey, nF.rows.find((r) => r.key === "ch1/CH1_Ar_20_20261102_090001_234.txt").noteKey],
+  [AR, AR, AR]);
+nt("CH1 09:00 Ar 20 후보", "[파일 키, 줄 키] — CSV·엑셀 줄이 같은 시각이면 줄 키 하나", await tgt(AR), [AR, "r:ch1@2026-11-02T09:00:00.000"]);
+nt("점 이름 구간 2(12:00 FAIL)", "파일 키는 #구간까지", at(nAll.rows, "2026-11-02 12:00:00", "Ar20_O2_1.5").noteKey, "f:ch1/CH1_Ar20_O2_1.txt#2");
+nt("CH1 10:45 파일 없는 줄", "줄 키만", await tgt(at(nAll.rows, "2026-11-02 10:45:00", "No file run").noteKey), ["r:ch1@2026-11-02T10:45:00.000"]);
+const nPc = await S.listView("success", "pc", {}, 1, 50, mem), nPcF = await S.listView("files", "pc", {}, 1, 50, mem);
+const pcRow = nPc.rows.find((r) => r.file?.id === "pc/PC_20261102_150000_CH1.log");
+nt("Plasma Cleaning 15:10 CH1", "성공 요약·상세 파일 같은 키(파일 키), 줄 키는 pc1",
+  [pcRow?.noteKey, nPcF.rows.find((r) => r.key === "pc/PC_20261102_150000_CH1.log")?.noteKey, await tgt(pcRow?.noteKey)],
+  ["f:pc/PC_20261102_150000_CH1.log", "f:pc/PC_20261102_150000_CH1.log", ["f:pc/PC_20261102_150000_CH1.log", `r:pc1@${pcRow?.t ? new Date(pcRow.t).toISOString().slice(0, 23) : ""}`]]);
+// 순수 함수 — 파일 없는 줄끼리 겹치면 한 공정, 안 겹치면 따로, 파일 있는 공정 하나와만 겹치면 그 공정에
+const g1 = S.__core.noteGroups([row("m", T0, "A", "STOP", 1, T0 + MIN - 1), row("s", T0 + 30_000, "A", "STOP"), row("z", T0 + 5 * MIN, "B", "STOP")], new Map(), [], () => "ch1");
+const g2 = S.__core.noteGroups([row("a", T0, "A", "SUCCESS", 1, T0 + MIN - 1), row("b", T0 + 45_000, "A")], new Map([["a", fil("F", T0 + 1000)], ["b", null]]), [fil("F", T0 + 1000), fil("lone", T0 + 9 * MIN)], () => "ch1");
+nt("합성 파일 없는 분 단위 줄 10:00·초 단위 줄 10:00:30(겹침)·10:05", "겹치면 한 공정·안 겹치면 따로", [g1.byRow.get("m"), g1.byRow.get("s"), g1.byRow.get("z")],
+  [["r:ch1@2026-01-01T10:00:00.000", "r:ch1@2026-01-01T10:00:30.000"], ["r:ch1@2026-01-01T10:00:00.000", "r:ch1@2026-01-01T10:00:30.000"], ["r:ch1@2026-01-01T10:05:00.000"]]);
+nt("합성 파일 없는 줄이 파일 있는 공정 하나와 겹침·줄 없는 파일", "그 공정에 든다·파일 키만", [g2.byRow.get("b"), g2.byFile.get("lone")],
+  [["f:F", "r:ch1@2026-01-01T10:00:00.000", "r:ch1@2026-01-01T10:00:45.000"], ["f:lone"]]);
+
+// 읽기 순서·옮겨 쓰기·먼저 고친 경우·빈 글·길이
+const who = "시험 사용자";
+const W = (body, w = who) => S.writeNote(body, w, mem);
+const NF = "r:ch1@2026-11-02T10:45:00.000";
+let w1 = await W({ key: NF, text: "첫 비고\r\n둘째 줄", prev: null });
+nt("파일 없는 줄에 쓰기", "첫 후보(줄 키)에·CRLF → LF", [w1.ok, w1.note?.key, w1.note?.text, w1.note?.createdBy, w1.note?.updatedBy], [true, NF, "첫 비고\n둘째 줄", who, who]);
+const stale1 = await W({ key: NF, text: "덮어쓰기", prev: null });
+nt("먼저 고친 경우(화면은 비고 없음으로 읽음)", "409 stale + 최신 비고, 저장소 그대로", [stale1.status, stale1.error, stale1.note?.text, mem.all().length], [409, "stale", "첫 비고\n둘째 줄", 1]);
+const stale2 = await W({ key: NF, text: "덮어쓰기", prev: { key: NF, updatedAt: "2000-01-01T00:00:00.000Z" } });
+nt("먼저 고친 경우(고친 시각이 다름)", "409 stale", [stale2.status, stale2.note?.updatedAt === w1.note.updatedAt], [409, true]);
+const w2 = await W({ key: NF, text: "고친 비고", prev: { key: NF, updatedAt: w1.note.updatedAt } }, "다른 사용자");
+nt("고치기", "처음 쓴 사람 그대로·고친 사람 바뀜·고친 시각 늘어남", [w2.ok, w2.note.createdBy, w2.note.updatedBy, Date.parse(w2.note.updatedAt) > Date.parse(w1.note.updatedAt)], [true, who, "다른 사용자", true]);
+// 같은 후보의 두 키에 비고가 있으면 후보 순서대로 처음 것
+const two0 = S.__note.memoryNoteStore([
+  { key: "r:ch1@2026-11-02T09:00:00.000", text: "줄 키 비고", createdBy: "a", createdAt: "2026-01-01T00:00:00.000Z", updatedBy: "a", updatedAt: "2026-01-01T00:00:00.000Z" },
+  { key: AR, text: "파일 키 비고", createdBy: "b", createdAt: "2026-01-02T00:00:00.000Z", updatedBy: "b", updatedAt: "2026-01-02T00:00:00.000Z" }]);
+const rd = await S.readNote("r:ch1@2026-11-02T09:00:00.000", two0);
+nt("읽기 순서(파일 키·줄 키 둘 다 있음)", "후보 순서대로 처음 것(파일 키)", [rd.key, rd.note?.text], [AR, "파일 키 비고"]);
+const mv = await S.writeNote({ key: "r:ch1@2026-11-02T09:00:00.000", text: "합친 비고", prev: { key: AR, updatedAt: "2026-01-02T00:00:00.000Z" } }, who, two0);
+nt("쓰기(나머지 후보에 비고가 있음)", "첫 후보에 저장·나머지는 지움", [mv.ok, two0.all().map((n) => [n.key, n.text, n.createdBy])], [true, [[AR, "합친 비고", "b"]]]);
+const two1 = S.__note.memoryNoteStore([
+  { key: "r:ch1@2026-11-02T09:00:00.000", text: "줄 키만", createdBy: "a", createdAt: "2026-01-01T00:00:00.000Z", updatedBy: "a", updatedAt: "2026-01-01T00:00:00.000Z" }]);
+const mv2 = await S.writeNote({ key: AR, text: "옮긴 비고", prev: { key: "r:ch1@2026-11-02T09:00:00.000", updatedAt: "2026-01-01T00:00:00.000Z" } }, who, two1);
+nt("옮겨 쓰기(줄 키에만 있던 비고)", "파일 키로 옮김·처음 쓴 사람·시각 그대로", [mv2.ok, two1.all().map((n) => [n.key, n.createdBy, n.createdAt])], [true, [[AR, "a", "2026-01-01T00:00:00.000Z"]]]);
+const longText = "가".repeat(2000);
+const l1 = await W({ key: NF, text: longText, prev: { key: NF, updatedAt: w2.note.updatedAt } }), l2 = await W({ key: NF, text: longText + "나", prev: { key: NF, updatedAt: l1.note?.updatedAt } });
+nt("길이", "2,000자 저장·2,001자 거부(400, 저장소 그대로)", [l1.ok, l2.status, l2.error, mem.all()[0].text.length], [true, 400, "bad_text", 2000]);
+const del = await W({ key: NF, text: "  \n\t ", prev: { key: NF, updatedAt: l1.note.updatedAt } });
+nt("빈 글(공백만)", "비고를 지움", [del.ok, del.note, mem.all().length], [true, null, 0]);
+const BAD = [
+  [{ key: "f:ch1/../../etc/passwd", text: "x", prev: null }, "bad_key"], [{ key: "r:ch1@2026-11-02 10:45", text: "x", prev: null }, "bad_key"],
+  [{ key: "f:ch1/CH1_none_20260101_000000_000.txt", text: "x", prev: null }, "bad_key"], [{ key: "r:ch1@2026-11-02T10:44:00.000", text: "x", prev: null }, "bad_key"],
+  [{ key: "f:ch2/CH1_Ar_20_20261102_090001_234.txt", text: "x", prev: null }, "bad_key"], [{ key: NF, text: 3, prev: null }, "bad_text"],
+  [{ key: NF, text: "x", prev: { key: NF } }, "bad_prev"], [{ key: NF, text: "x" }, "bad_prev"], [null, "bad_prev"],
+];
+const badR = [];
+for (const [b] of BAD) badR.push((await W(b)).error);
+nt("규칙 밖 값(경로·시각 모양·목록에 없는 파일·없는 시각·다른 챔버·글 아님·prev 모양)", "400 거부·저장소 그대로", [badR, mem.all().length], [BAD.map(([, e]) => e), 0]);
+
+// 시각 글이 다른 CSV·엑셀 줄(옛 기록) — 분 단위 CSV '21:07' 과 엑셀 21:07:21 은 같은 비고, 비고 검색
+const LN = join(tmp, "legacy-note");
+cpSync(join(FIX, "legacy"), LN, { recursive: true });
+pointTo(LN);
+const lmem = S.__note.memoryNoteStore();
+let la = await S.listView("all", "ch1", {}, 1, 50, lmem);
+const gk = at(la.rows, "2025-11-04 21:07", "Gamma").noteKey;
+nt("옛 Gamma 후보", "파일 키 + 분 단위 CSV 줄 키 + 초 단위 엑셀 줄 키", await tgt(gk),
+  ["f:ch1/CH1_Gamma_20251104_210719.txt", "r:ch1@2025-11-04T21:07:00.000", "r:ch1@2025-11-04T21:07:21.000"]);
+await S.writeNote({ key: gk, text: "타겟 교체 직후 공정", prev: null }, who, lmem);
+la = await S.listView("all", "ch1", {}, 1, 50, lmem);
+const ls = await S.listView("success", "ch1", {}, 1, 50, lmem), lfl = await S.listView("files", "ch1", {}, 1, 50, lmem);
+nt("옛 Gamma — CSV '21:07' 줄·엑셀 21:07:21 줄·상세 파일 줄", "같은 비고", [at(la.rows, "2025-11-04 21:07", "Gamma").note?.text,
+  at(ls.rows, "2025-11-04 21:07:21", "Gamma").note?.text, lfl.rows.find((r) => r.key === "ch1/CH1_Gamma_20251104_210719.txt").note?.text],
+  ["타겟 교체 직후 공정", "타겟 교체 직후 공정", "타겟 교체 직후 공정"]);
+const epsK = la.rows.filter((r) => r.name === "Eps").map((r) => r.noteKey), zk = at(la.rows, "2025-11-06 10:00:05", "Zeta 1").noteKey;
+nt("옛 Eps '9:50'·'09:50:19' 두 줄 / 이름 고친 엑셀 Zeta 줄", "같은 공정은 같은 키", [epsK, ls.rows.find((r) => r.name === "Zeta 1 (renamed)").noteKey],
+  [["f:ch1/CH1_Eps_20251105_095017.txt", "f:ch1/CH1_Eps_20251105_095017.txt"], zk]);
+const q1 = await S.listView("all", "ch1", { q: "교체 직후" }, 1, 50, lmem), q2 = await S.listView("success", "ch1", { q: "타겟 교체" }, 1, 50, lmem);
+const q3 = await S.listView("files", "ch1", { q: "교체" }, 1, 50, lmem), q4 = await S.listView("all", "ch1", { q: "교체", result: "STOP" }, 1, 50, lmem);
+const q5 = await S.listView("all", "ch1", { q: "교체", from: "2025-11-05" }, 1, 50, lmem), q6 = await S.listView("all", "ch1", { q: "교체" }, 2, 50, lmem);
+nt("비고 검색('교체')", "세 보기에서 찾음·결과·기간 거르기와 같이·쪽 나눔",
+  [q1.rows.map((r) => r.name), q2.rows.map((r) => r.name), q3.rows.map((r) => r.key), q4.total, q5.total, [q6.page, q6.pages, q6.rows.length]],
+  [["Gamma"], ["Gamma"], ["ch1/CH1_Gamma_20251104_210719.txt"], 0, 0, [1, 1, 1]]);
+const lk = at(la.rows, "2025-11-08 13:40", "Lambda");
+nt("옛 Lambda(STOP, 자기 파일 없음)", "줄 키만(앞 공정 Kappa 파일 키가 아님)", [lk.noteKey, at(la.rows, "2025-11-08 13:20", "Kappa").noteKey],
+  ["r:ch1@2025-11-08T13:40:00.000", "f:ch1/CH1_Kappa_20251108_132011.txt"]);
+
+// 파일이 나중에 생긴 줄(상세 로그는 최대 10분 늦게 복사) — 비고 그대로, 고치면 하나로
+pointTo(N);
+const lmem2 = S.__note.memoryNoteStore();
+const w3 = await S.writeNote({ key: NF, text: "파일 오기 전 비고", prev: null }, who, lmem2);
+writeFileSync(join(N, "Sputter/Logs/CH1&2/CH1/CH1_No_file_run_20261102_104500_100.txt"), "[CH1:Logger] 새 로그 파일 시작\n");
+pointTo(N);
+const late = await S.listView("all", "ch1", {}, 1, 50, lmem2), lateF = await S.listView("files", "ch1", {}, 1, 50, lmem2);
+const lr = at(late.rows, "2026-11-02 10:45:00", "No file run"), FK = "f:ch1/CH1_No_file_run_20261102_104500_100.txt";
+nt("파일이 나중에 생김 — 읽기", "noteKey 는 파일 키로, 비고는 줄 키의 것 그대로(목록·상세 파일 줄)",
+  [lr.file?.id, lr.noteKey, lr.note?.text, lateF.rows.find((r) => r.key === "ch1/CH1_No_file_run_20261102_104500_100.txt")?.note?.text],
+  ["ch1/CH1_No_file_run_20261102_104500_100.txt", FK, "파일 오기 전 비고", "파일 오기 전 비고"]);
+const w4 = await S.writeNote({ key: lr.noteKey, text: "파일 온 뒤 고침", prev: { key: lr.note.key, updatedAt: lr.note.updatedAt } }, who, lmem2);
+nt("파일이 나중에 생김 — 고치기", "파일 키 하나로 남음(줄 키는 지움)", [w4.ok, lmem2.all().map((n) => [n.key, n.text, n.createdAt === w3.note.createdAt])], [true, [[FK, "파일 온 뒤 고침", true]]]);
+
+// 목록 한 번에 DB 한 번 · 표가 없을 때 로그는 그대로
+let calls = { byPrefix: 0, find: 0, write: 0 };
+const spy = { byPrefix: (p) => { calls.byPrefix++; return lmem2.byPrefix(p); }, find: (k) => { calls.find++; return lmem2.find(k); }, write: (f) => { calls.write++; return lmem2.write(f); } };
+const sp = await S.listView("all", "ch1", {}, 1, 50, spy), sp2 = await S.listView("files", "ch1", { q: "고침" }, 1, 50, spy);
+nt("목록 한 번에 비고 읽기", "줄 수와 무관하게 DB 한 번(두 목록 → 두 번, 비고 검색 포함)", [sp.total, sp2.total, calls], [8, 1, { byPrefix: 2, find: 0, write: 0 }]);
+const plain = await S.listView("all", "ch1", {}, 1, 50);
+const sig = (r) => JSON.stringify([r.total, r.rows.map((x) => [x.key, x.time, x.file?.id ?? null, x.noteKey]), r.sources.map((x) => x.state)]);
+const noTable = { byPrefix: async () => { throw new S.__note.NoteUnavailable("비고 표가 아직 없음(운영 DB 에 prisma/sql/ops2-ch12-note.sql 을 실행해야 함)"); },
+  find: async () => { throw new S.__note.NoteUnavailable("비고 표가 아직 없음"); }, write: async () => { throw new S.__note.NoteUnavailable("비고 표가 아직 없음"); } };
+const broken = { byPrefix: async () => { throw new Error("ECONNREFUSED"); }, find: async () => { throw new Error("ECONNREFUSED"); }, write: async () => { throw new Error("ECONNREFUSED"); } };
+const hang = { byPrefix: () => new Promise(() => {}), find: () => new Promise(() => {}), write: () => new Promise(() => {}) };
+const t0 = Date.now();
+const [o1, o2, o3] = [await S.listView("all", "ch1", {}, 1, 50, noTable), await S.listView("all", "ch1", {}, 1, 50, broken), await S.listView("all", "ch1", {}, 1, 50, hang)];
+const hangMs = Date.now() - t0;
+const wNo = await S.writeNote({ key: NF, text: "x", prev: null }, who, noTable), rNo = await S.readNote(NF, noTable);
+const dNo = await S.readDetail("ch1/CH1_Ar_20_20261102_090001_234.txt");
+nt("표가 없음·DB 연결 안 됨·DB 응답 없음", "로그 목록 그대로(줄·파일·상태), 비고만 사용할 수 없음(까닭)",
+  [sig(o1) === sig(plain), sig(o2) === sig(plain), sig(o3) === sig(plain), o1.noteState, o2.noteState.available, o3.noteState.reason, o1.rows.every((r) => r.note === null), hangMs < 6000],
+  [true, true, true, { available: false, reason: "비고 표가 아직 없음(운영 DB 에 prisma/sql/ops2-ch12-note.sql 을 실행해야 함)" }, false, "DB 응답 없음", true, true]);
+nt("표가 없음 — 쓰기·읽기·상세", "쓰기는 503 과 까닭, 읽기는 사용할 수 없음, 상세 내용은 그대로", [wNo.status, wNo.detail, rNo.noteState.available, typeof dNo.text === "string" && dNo.text.length > 0],
+  [503, "비고를 사용할 수 없음(비고 표가 아직 없음)", false, true]);
+check(`비고 ${NT.length}경우`, NT.every((t) => t.ok), NT.filter((t) => !t.ok));
+
 // ───────── 결과 ─────────
 rmSync(tmp, { recursive: true, force: true });
 console.log("챔버12 로그 파일(v1 NAS) 읽기 검사");
 console.log("  찾기 규칙 시험 표");
 console.log(`  옛 이름 파일 3,000개 목록 — 파일 내용 읽기 ${READS.reads}번 · 파일 stat ${READS.statFiles}번 · 줄 ${READS.total}`);
 for (const t of TABLE) console.log(`   ${t.ok ? "✓" : "✗"} ${t.label} | ${t.rule} | 기대 ${t.exp} | 결과 ${t.got}`);
+console.log("  비고 시험 표");
+for (const t of NT) console.log(`   ${t.ok ? "✓" : "✗"} ${t.label} | ${t.rule}${t.ok ? "" : ` | 기대 ${t.exp} | 결과 ${t.got}`}`);
 for (const r of R) {
   console.log(`  ${r.ok ? "✓" : "✗"} ${r.name}`);
   if (!r.ok) console.log(`      ${JSON.stringify(r.got)?.slice(0, 1500)}`);
