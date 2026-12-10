@@ -4,7 +4,8 @@
 
 BEGIN;
 
--- 공정 하나에 비고 하나. key = 파일 키 'f:{상세 파일 id}' 또는 줄 키 'r:{ch1|ch2|pc1|pc2}@{줄 시작 시각}'
+-- 공정 하나에 비고 하나. key = 줄 키 'r:{ch1|ch2|pc1|pc2}@{줄 시작 시각}'(요약 줄이 있는 공정 — 줄 키 먼저) 또는
+-- 파일 키 'f:{상세 파일 id}'(요약 줄 없이 상세 파일만 있는 공정). 주인 찾기 규칙은 lib/ops2/ch12/logfiles/core.ts noteOwner
 CREATE TABLE IF NOT EXISTS "process"."ops2_ch12_note" (
     "key" TEXT NOT NULL,
     "text" TEXT NOT NULL,

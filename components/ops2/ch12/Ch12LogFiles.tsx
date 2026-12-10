@@ -91,7 +91,7 @@ function Sources({ list }: { list: Status[] }) {
 /** 비고 칸 — 글 상자·저장·취소, 마지막으로 고친 사람과 시각. 화면이 읽은 뒤 다른 사람이 먼저 고쳤으면 덮어쓰지 않고 최신 글을 보이며
  *  쓰던 글은 그대로 둔다(다시 저장하면 최신 글 위에 쓴다). 비우고 저장하면 지운다 */
 function NoteBox({ noteKey, initial, state, onSaved }: {
-  noteKey: string | null; initial: Note | null; state: NoteState; onSaved: (key: string, note: Note | null) => void;
+  noteKey: string | null; initial: Note | null; state: NoteState; onSaved: (sent: string, key: string, note: Note | null) => void;
 }) {
   const [note, setNote] = useState<Note | null>(initial);
   const [draft, setDraft] = useState(initial?.text ?? "");
@@ -116,12 +116,12 @@ function NoteBox({ noteKey, initial, state, onSaved }: {
     if (r?.ok && b) {
       setNote(b.note); setDraft(b.note?.text ?? "");
       setMsg({ kind: "ok", text: b.note ? "저장했습니다" : "비고를 지웠습니다" });
-      onSaved(b.key, b.note);
+      onSaved(noteKey, b.key, b.note);
       return;
     }
     if (r?.status === 409 && b?.error === "stale") {
       setNote(b.note ?? null);                                   // 최신 글을 보이고, 쓰던 글(draft)은 그대로
-      if (b.key) onSaved(b.key, b.note ?? null);
+      if (b.key) onSaved(noteKey, b.key, b.note ?? null);
       return setMsg({ kind: "stale", text: "다른 사람이 먼저 고쳤습니다. 아래 최신 글을 확인하고 다시 저장하세요(다시 저장하면 쓰던 글로 바뀝니다)" });
     }
     setMsg({ kind: "err", text: r ? `저장하지 못했습니다(${b?.detail ?? r.status})` : "웹 서버에 닿지 않습니다" });
@@ -155,7 +155,7 @@ function NoteBox({ noteKey, initial, state, onSaved }: {
 }
 
 /** 다른 파일로 옮겨 간 파일 상세의 비고 — 그 파일의 공정 비고를 읽어 온다 */
-function FileNote({ id, onSaved }: { id: string; onSaved: (key: string, note: Note | null) => void }) {
+function FileNote({ id, onSaved }: { id: string; onSaved: (sent: string, key: string, note: Note | null) => void }) {
   const [r, setR] = useState<{ key: string; note: Note | null; noteState: NoteState } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -172,7 +172,7 @@ function FileNote({ id, onSaved }: { id: string; onSaved: (key: string, note: No
 }
 
 /** 상세 파일 내용 — 파일 이름·앞·뒤 파일·줄 검색·강조·내려받기. withNote 면(줄 상세에서 앞·뒤 파일로 옮겨 갔을 때) 그 파일 공정의 비고 칸 */
-function FileView({ id, onGo, withNote, onNoteSaved }: { id: string; onGo: (id: string) => void; withNote: boolean; onNoteSaved: (key: string, note: Note | null) => void }) {
+function FileView({ id, onGo, withNote, onNoteSaved }: { id: string; onGo: (id: string) => void; withNote: boolean; onNoteSaved: (sent: string, key: string, note: Note | null) => void }) {
   const [d, setD] = useState<Detail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -247,7 +247,7 @@ function FileView({ id, onGo, withNote, onNoteSaved }: { id: string; onGo: (id: 
 
 /** 요약 줄 하나 — 값 전체 + 찾은 상세 파일 */
 function RowDetail({ row, cols, view, noteState, onBack, onNoteSaved }: {
-  row: Row; cols: Column[]; view: View; noteState: NoteState; onBack: () => void; onNoteSaved: (key: string, note: Note | null) => void;
+  row: Row; cols: Column[]; view: View; noteState: NoteState; onBack: () => void; onNoteSaved: (sent: string, key: string, note: Note | null) => void;
 }) {
   const [fileId, setFileId] = useState<string | null>(row.file?.id ?? null);
   return (
@@ -313,14 +313,18 @@ export default memo(function Ch12LogFiles({ standalone }: { standalone?: boolean
         return setErr(r ? `로그 파일을 읽지 못했습니다(${b?.detail ?? r.status})` : "웹 서버에 닿지 않습니다");
       }
       setErr(null);
-      setList(await r.json());
+      const next: List = await r.json();
+      setList(next);
+      setOpen((o) => (o ? next.rows.find((x) => x.key === o.key) ?? o : o));     // 다시 읽었을 때 열린 줄도 새 값으로
     }, 0);
     return () => clearTimeout(t);
   }, [view, curSrc, from, to, result, q, page, n]);
   useEffect(() => { const t = setTimeout(() => setQ(qIn.trim()), 300); return () => clearTimeout(t); }, [qIn]);
   const reset = (f: () => void) => { f(); setPage(1); setOpen(null); };
-  /** 비고를 저장하면 다시 불러오지 않고 목록에 바로(같은 공정 = 같은 noteKey 의 줄 모두) */
-  const noteSaved = useCallback((key: string, note: Note | null) => {
+  /** 비고를 저장하면 다시 불러오지 않고 목록에 바로(같은 공정 = 같은 noteKey 의 줄 모두). 저장된 key 가 보낸 key 와 다르면(그 사이
+   *  요약 줄·상세 파일이 새로 들어와 그 공정의 첫 후보가 바뀜) 목록을 다시 읽는다 — 열린 줄은 새 목록의 같은 줄로 */
+  const noteSaved = useCallback((sent: string, key: string, note: Note | null) => {
+    if (key !== sent) { setN((x) => x + 1); return; }
     const fix = (r: Row) => (r.noteKey === key ? { ...r, note } : r);
     setList((l) => (l ? { ...l, rows: l.rows.map(fix) } : l));
     setOpen((o) => (o ? fix(o) : o));

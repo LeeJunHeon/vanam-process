@@ -12,10 +12,10 @@ import path from "node:path";
 import readExcelFile from "read-excel-file/node";
 import {
   coreOf, csvTable, filterCheck, matchPc, matchRows, newestFirst, pageOf, parseId, parseNames, passes, segmentFiles,
-  segmentsOf, sheetTable, wallText, NOTE_KEY, noteGroups, type Column, type Core, type DetailFile, type Filter, type Segment, type Src, type SumRow,
+  segmentsOf, sheetTable, wallText, NOTE_KEY, noteGroups, noteOwner, pickNote, spanPrefixes, type Column, type Core, type DetailFile, type Filter, type NoteProc, type Segment, type Src, type SumRow,
   type Table, type View,
 } from "./core";
-import { checkText, NoteUnavailable, pick, saveNote, type Note, type NoteStore, type SaveResult } from "./note";
+import { checkText, NoteUnavailable, ownedNotes, saveNote, type Note, type NoteStore, type NoteTarget, type SaveResult } from "./note";
 
 export const DEFAULT_ROOT = "/data/vanam_sputter";
 export const MAX_TEXT = 2 * 1024 * 1024;
@@ -204,7 +204,8 @@ export async function detailFiles(src: Src): Promise<{ files: DetailFile[]; dott
 
 // ───────── 목록 ─────────
 export type FileRef = { id: string; file: string; seg: number | null; time: string };
-/** noteKey = 비고 후보의 첫 키(쓸 때 보내는 값 — 그 공정을 가리킨다, 없으면 비고를 붙일 수 없는 줄). note = 그 공정의 비고 */
+/** noteKey = 비고 후보의 첫 키(쓸 때 보내는 값 — 그 공정을 가리킨다, 없으면 비고를 붙일 수 없는 줄 — 요약 줄이 있는 공정은 줄 키,
+ *  파일만 있는 공정은 파일 키). note = 그 공정에 보이는 비고(core.noteOwner·pickNote) */
 export type OutRow = {
   key: string; t: number; time: string; name: string; result: string; ch: 1 | 2; core: Core; values: string[]; file: FileRef | null;
   noteKey: string | null; note: Note | null;
@@ -258,14 +259,13 @@ function timeout<T>(p: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-/** 이 원본의 비고 모두(DB 한 번) — 안 되면 빈 표와 까닭 */
-async function loadNotes(store: NoteStore | null | undefined, src: Src): Promise<{ map: Map<string, Note>; state: NoteState }> {
-  if (!store) return { map: new Map(), state: { available: false, reason: "비고 저장소가 연결되지 않음" } };
+/** 이 원본의 비고 모두(DB 한 번) — 안 되면 빈 목록과 까닭 */
+async function loadNotes(store: NoteStore | null | undefined, src: Src): Promise<{ list: Note[]; state: NoteState }> {
+  if (!store) return { list: [], state: { available: false, reason: "비고 저장소가 연결되지 않음" } };
   try {
-    const ns = await timeout(store.byPrefix(notePrefixes(src)), NOTE_TIMEOUT_MS);
-    return { map: new Map(ns.map((n) => [n.key, n])), state: { available: true, reason: "" } };
+    return { list: await timeout(store.byPrefix(notePrefixes(src)), NOTE_TIMEOUT_MS), state: { available: true, reason: "" } };
   } catch (e) {
-    return { map: new Map(), state: { available: false, reason: whyNot(e) } };
+    return { list: [], state: { available: false, reason: whyNot(e) } };
   }
 }
 
@@ -282,7 +282,15 @@ export async function listView(view: View, src: Src, f: Filter, page = 1, size =
     if (view === "success") sources.push(tl.x.status, tl.c.status);
     else if (view === "all" || view === "files") sources.push(tl.c.status, tl.x.status);
   } else if (tl.xs && view !== "all") sources.push(...tl.xs.map((x) => x.status));
-  const noteOf = (cands: string[] | undefined) => ({ noteKey: cands?.[0] ?? null, note: cands ? pick(cands, nt.map) : null });
+  // 비고마다 주인 공정(정확히 같은 키, 없으면 줄 범위) — 주인 없는 비고는 어디에도 보이지 않는다
+  const owned = new Map<NoteProc, Note[]>();
+  for (const n of nt.list) {
+    const p = noteOwner(n.key, groups);
+    if (!p) continue;
+    if (!owned.has(p)) owned.set(p, []);
+    owned.get(p)!.push(n);
+  }
+  const noteOf = (p: NoteProc | undefined) => ({ noteKey: p?.cands[0] ?? null, note: p ? pickNote(p.cands, owned.get(p) ?? []) : null });
   const keep = (rows: OutRow[], extra: (r: OutRow) => string) => {
     const kept = newestFirst(rows.filter((r) => passes(f, r.t, r.result, r.name, `${extra(r)}\n${r.note?.text ?? ""}`)));
     const pg = pageOf(kept, page, size);
@@ -328,14 +336,15 @@ const srcOfKey = (key: string): Src | null => {
   return m ? ((m[1] ?? m[2]) as Src) : null;
 };
 
-/** 키 하나 → 그 공정의 후보(규칙 밖 키·지금 목록에 없는 키는 null) */
-export async function noteTarget(key: unknown): Promise<{ src: Src; cands: string[] } | null> {
+/** 키 하나 → 그 키의 주인 공정(core.noteOwner — 목록과 같은 규칙). 규칙 밖 키·주인 없는 키는 null */
+export async function noteTarget(key: unknown): Promise<(NoteTarget & { src: Src; cands: string[] }) | null> {
   if (typeof key !== "string" || !NOTE_KEY.test(key)) return null;
   const src = srcOfKey(key);
   if (!src) return null;
   const { groups } = await timeline(src);
-  for (const cands of [...groups.byFile.values(), ...groups.byRow.values()]) if (cands.includes(key)) return { src, cands };
-  return null;
+  const proc = noteOwner(key, groups);
+  if (!proc) return null;
+  return { src, cands: proc.cands, prefixes: spanPrefixes(proc), owns: (k: string) => noteOwner(k, groups) === proc };
 }
 
 export type NoteRead = { key: string; note: Note | null; noteState: NoteState };
@@ -344,8 +353,8 @@ export async function readNote(key: unknown, store: NoteStore | null | undefined
   if (!t) return { error: "bad_key", detail: "비고를 붙일 공정을 찾을 수 없음(규칙 밖 키)", status: 400 };
   if (!store) return { key: t.cands[0], note: null, noteState: { available: false, reason: "비고 저장소가 연결되지 않음" } };
   try {
-    const ns = await timeout(store.find(t.cands), NOTE_TIMEOUT_MS);
-    return { key: t.cands[0], note: pick(t.cands, new Map(ns.map((n) => [n.key, n]))), noteState: { available: true, reason: "" } };
+    const ns = await timeout(ownedNotes(store, t), NOTE_TIMEOUT_MS);
+    return { key: t.cands[0], note: pickNote(t.cands, ns), noteState: { available: true, reason: "" } };
   } catch (e) {
     return { key: t.cands[0], note: null, noteState: { available: false, reason: whyNot(e) } };
   }
@@ -364,7 +373,7 @@ export async function writeNote(body: unknown, who: string, store: NoteStore | n
   if (!t) return { ok: false, status: 400, error: "bad_key", detail: "비고를 붙일 공정을 찾을 수 없음(규칙 밖 키)" };
   if (!store) return { ok: false, status: 503, error: "unavailable", detail: "비고를 사용할 수 없음(비고 저장소가 연결되지 않음)" };
   try {
-    return await timeout(saveNote(store, t.cands, b.text as string, p ? { key: p.key as string, updatedAt: p.updatedAt as string } : null, who), NOTE_TIMEOUT_MS * 2);
+    return await timeout(saveNote(store, t, b.text as string, p ? { key: p.key as string, updatedAt: p.updatedAt as string } : null, who), NOTE_TIMEOUT_MS * 2);
   } catch (e) {
     return { ok: false, status: 503, error: "unavailable", detail: `비고를 사용할 수 없음(${whyNot(e)})` };
   }

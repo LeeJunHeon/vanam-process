@@ -1,6 +1,7 @@
 // 챔버12 로그 파일 비고 — 웹 DB(process.ops2_ch12_note) 저장소. 규칙은 note.ts, 표는 prisma/sql/ops2-ch12-note.sql.
 // 표가 아직 없거나(운영 DB 에 SQL 을 실행하기 전) DB 가 안 되면 NoteUnavailable — 로그 목록·상세·내려받기는 그대로, 비고만 '사용할 수 없음'.
-// 쓰기는 트랜잭션 + 표 단위 advisory lock(비고 쓰기끼리 차례로 — 후보 키가 둘 이상이라 줄 잠금만으로는 옮겨 쓰기가 겹칠 수 있다).
+// 쓰기는 트랜잭션 + 표 단위 advisory lock(비고 쓰기끼리 차례로 — 후보 키가 둘 이상이고 범위로 찾은 비고도 지우므로 줄 잠금만으로는 겹칠 수 있다).
+// 범위로 찾을 비고는 머리 글(LIKE '…%')로 모은 뒤 주인을 코드에서 가린다(정렬 규칙에 기대는 키 크기 비교를 쓰지 않는다).
 import { ops2Db } from "@/lib/ops2/db";
 import { NoteUnavailable, type Note, type NoteStore, type NoteTx } from "./note";
 
@@ -30,6 +31,7 @@ export const dbNoteStore: NoteStore = {
     await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('process.ops2_ch12_note'))`;
     const tx: NoteTx = {
       find: async (keys) => (await db.ops2Ch12Note.findMany({ where: { key: { in: [...keys] } } })).map(out),
+      byPrefix: async (prefixes) => (await db.ops2Ch12Note.findMany({ where: { OR: prefixes.map((p) => ({ key: { startsWith: p } })) } })).map(out),
       remove: async (keys) => { await db.ops2Ch12Note.deleteMany({ where: { key: { in: [...keys] } } }); },
       put: async (n) => {
         const data = { text: n.text, createdBy: n.createdBy, createdAt: new Date(n.createdAt), updatedBy: n.updatedBy, updatedAt: new Date(n.updatedAt) };
