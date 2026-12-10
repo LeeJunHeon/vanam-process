@@ -35,6 +35,7 @@ import { useRecipes } from "../chk/useRecipes";
 import { fmtKst } from "@/lib/ops2/time";
 import Ch12Hmi from "./Ch12Hmi";
 import Ch12History from "./Ch12History";
+import Ch12LogFiles from "./Ch12LogFiles";
 import { Ch12EventFeed } from "./Ch12Logs";
 import { PopupStack, usePopups } from "./Ch12Popups";
 import Ch12Recipes from "./Ch12Recipes";
@@ -72,7 +73,7 @@ export const WEB_TABS: { key: TabKey; label: string; title: string }[] = [
   { key: "run", label: "운전", title: "다음 공정, 공정 중이면 공정 순서·주요 값·추세, Plasma Cleaning·TSP·프리스퍼터 예약" },
   { key: "hmi", label: "HMI", title: "장비 계통도와 PLC 버튼" },
   { key: "recipe", label: "레시피", title: "공정·Plasma Cleaning 레시피 목록과 편집" },
-  { key: "log", label: "기록", title: "로그·조작 기록·공정 이력" },
+  { key: "log", label: "기록", title: "로그·조작 기록·공정 이력·로그 파일" },
   { key: "config", label: "설정", title: "장비 설정 보기와 적용" },
 ];
 export const LOCAL_TABS = WEB_TABS.filter((t) => t.key === "status" || t.key === "run" || t.key === "hmi" || t.key === "log")
@@ -119,7 +120,10 @@ export default function Ch12Page() {
         )}
       </div>
       {devices && !devices.length && (
-        <Card><p className={`${FS.body} text-[#5B6470]`}>사용 중인 CH1&amp;2 장비가 없습니다. 장비 관리에서 장비를 등록하거나 사용을 켜세요.</p></Card>
+        <>
+          <Card><p className={`${FS.body} text-[#5B6470]`}>사용 중인 CH1&amp;2 장비가 없습니다. 장비 관리에서 장비를 등록하거나 사용을 켜세요.</p></Card>
+          <Ch12LogFiles standalone />   {/* 기록 > 로그 파일은 장비 등록과 무관(NAS 의 장비 프로그램 로그) */}
+        </>
       )}
       {picked && <Ch12Device key={picked} equipment={picked} dirtyRef={dirtyRef} />}
       {switchTo && <Float>
@@ -165,7 +169,7 @@ export function Ch12Device({ equipment, dirtyRef, mode: screen = "web" }: {
   const tabs = local ? LOCAL_TABS : WEB_TABS;
   const [tab, setTabState] = useState<TabKey>("status");
   const [tabTo, setTabTo] = useState<TabKey | null>(null);
-  const [logTab, setLogTab] = useState<"events" | "commands" | "runs">("events");
+  const [logTab, setLogTab] = useState<"events" | "commands" | "runs" | "files" | null>(null);   // null = 기본(연결 대기면 로그 파일)
   // 알림창(v1 경고·오류창 규칙 — Ch12Popups): 화면을 연 뒤(장비 시계) 온 popup·호스트 error_event 만
   const [openedAt] = useState(() => Date.now());
   const clearRef = useRef<(c: { kind: string; args: Record<string, unknown> }) => void>(() => {});
@@ -302,6 +306,8 @@ export function Ch12Device({ equipment, dirtyRef, mode: screen = "web" }: {
         {d.authLost ? <Issue level="alarm"><LogIn size={14} className="mr-1 inline" />로그인이 끊겼습니다. 새로고침하세요. 조작이 잠겼습니다.</Issue>
           : d.error ? <Issue level="alarm">{d.error}</Issue>
           : <section className={`animate-pulse rounded-[12px] border border-[#D9DDE3] bg-white p-6 text-center ${FS.body} text-[#5B6470]`}>장비 정보를 읽는 중…</section>}
+        {/* 장비 정보를 못 읽어도(미등록·꺼진 장비) 기록 > 로그 파일은 보인다 — 웹만 */}
+        {d.error && !d.authLost && !local && <Ch12LogFiles standalone />}
       </Chk2ModeContext.Provider>
     );
   }
@@ -318,6 +324,7 @@ export function Ch12Device({ equipment, dirtyRef, mode: screen = "web" }: {
   const runMode = d.hello.runMode;
   const modeChip = bench ? "bench" : runMode === "sim" ? "sim" : runMode ? "run" : null;
   const shownTabs = neverConnected ? tabs.filter((t) => t.key === "recipe" || t.key === "log") : tabs;
+  const logCur = logTab ?? (neverConnected && !local ? "files" : "events");          // 연결 대기면 기록 탭의 기본 하위 탭은 로그 파일
   const curTab = shownTabs.some((t) => t.key === tab) ? tab : shownTabs[0].key;
   const detailBtn = (
     <button onClick={() => setDetail(!detail)} aria-pressed={detail} title="개발·점검용 정보를 함께 표시합니다."
@@ -414,13 +421,15 @@ export function Ch12Device({ equipment, dirtyRef, mode: screen = "web" }: {
       {curTab === "log" && (
         <div className="space-y-3">
           {!local && (
-            <Tabs small value={logTab} onChange={setLogTab}
+            <Tabs small value={logCur} onChange={setLogTab} wrap
               tabs={[{ key: "events", label: "로그", title: "장비가 보낸 기록과 공정 진행" }, { key: "commands", label: "조작 기록", title: "웹·노트북에서 보낸 명령과 결과" },
-                { key: "runs", label: "공정 이력", title: "끝난 공정과 챔버별 공정 기록" }]} />
+                { key: "runs", label: "공정 이력", title: "끝난 공정과 챔버별 공정 기록" },
+                { key: "files", label: "로그 파일", title: "장비 프로그램이 NAS 에 남긴 공정 로그(읽기만)" }]} />
           )}
-          {(local || logTab === "events") && <Ch12EventFeed bundle={bundle} feed={d.feed} />}
-          {!local && logTab === "commands" && <CommandLog bundle={d.bundle} commands={d.commands} plain />}
-          {!local && logTab === "runs" && (
+          {(local || logCur === "events") && <Ch12EventFeed bundle={bundle} feed={d.feed} />}
+          {!local && logCur === "commands" && <CommandLog bundle={d.bundle} commands={d.commands} plain />}
+          {!local && logCur === "files" && <Ch12LogFiles />}
+          {!local && logCur === "runs" && (
             <>
               <RunList bundle={d.bundle} runs={d.runs} plain idInDetail />
               <Ch12History equipment={equipment} bundle={bundle} refreshKey={`${d.runs[0]?.runId ?? ""}-${d.runs[0]?.endedAt ?? ""}`} />

@@ -1,0 +1,50 @@
+# ==== Sputter Run ====
+# started_at = 2026-11-03T09:00:00.303000
+# chamber = CH2
+# process_name = DCP+RF mix
+# origin = ui
+# time_min = 10.00
+# ============================
+[2026-11-03 09:00:00] [CH2:Logger] 새 로그 파일 시작: CH2_DCP+RF_mix_20261103_090000_300.txt
+[2026-11-03 09:00:15] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:00:30] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:00:45] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:01:00] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:01:15] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:01:30] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:01:45] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:02:00] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:02:15] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:02:30] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:02:30] [CH2:Process] ⚠ Reflected 경고: 12.0 W(기준 10.0 W)
+[2026-11-03 09:02:45] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:03:00] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:03:15] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:03:30] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:03:45] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:04:00] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:04:15] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:04:30] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:04:45] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:05:00] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:05:15] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:05:30] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:05:45] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:06:00] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:06:15] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:06:30] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:06:45] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:07:00] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:07:15] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:07:30] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:07:45] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:08:00] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:08:15] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:08:30] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:08:45] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:09:00] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:09:15] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:09:30] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:09:45] [CH2:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-03 09:09:45] [CH2:Process] 공정 완료
+# ==== END ====

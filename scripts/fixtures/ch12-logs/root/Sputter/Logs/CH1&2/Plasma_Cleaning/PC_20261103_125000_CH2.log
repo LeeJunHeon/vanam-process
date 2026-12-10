@@ -1,0 +1,38 @@
+# ==== Plasma Cleaning Run ====
+# started_at = 2026-11-03T12:50:00.005000
+# chamber = CH2
+# mfc_gas = CH1_MFC
+# mfc_pressure = CH1_MFC
+# params: gas_idx=1, flow=20.0 sccm, IG_target=5.000e-06 Torr, SP4=5.00 mTorr, RF=200.0 W, time=10.00 min
+# ============================
+[12:50:00] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:50:20] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:50:40] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:51:00] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:51:20] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:51:40] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:52:00] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:52:20] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:52:40] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:53:00] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:53:20] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:53:40] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:54:00] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:54:20] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:54:40] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:55:00] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:55:20] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:55:40] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:56:00] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:56:20] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:56:40] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:57:00] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:57:20] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:57:40] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:58:00] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:58:20] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:58:40] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:59:00] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:59:20] RF: For.P 200.0 W, Ref.P 1.2 W
+[12:59:40] RF: For.P 200.0 W, Ref.P 1.2 W
+[13:00:00] MAIN: 공정 완료

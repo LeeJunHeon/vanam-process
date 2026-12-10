@@ -1,0 +1,2 @@
+[CH1:Logger] 새 로그 파일 시작
+[CH1:Process] 공정 완료

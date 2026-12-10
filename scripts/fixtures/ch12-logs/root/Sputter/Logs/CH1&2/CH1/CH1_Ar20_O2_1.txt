@@ -1,0 +1,82 @@
+# ==== Sputter Run ====
+# started_at = 2026-11-02T11:00:00.915000
+# chamber = CH1
+# process_name = Ar20_O2_1.5
+# origin = ui
+# time_min = 10.00
+# ============================
+[2026-11-02 11:00:00] [CH1:Logger] 새 로그 파일 시작: CH1_Ar20_O2_1.txt
+[2026-11-02 11:00:15] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:00:30] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:00:45] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:01:00] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:01:15] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:01:30] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:01:45] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:02:00] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:02:15] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:02:30] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:02:30] [CH1:Process] ⚠ Reflected 경고: 12.0 W(기준 10.0 W)
+[2026-11-02 11:02:45] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:03:00] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:03:15] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:03:30] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:03:45] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:04:00] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:04:15] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:04:30] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:04:45] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:05:00] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:05:15] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:05:30] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:05:45] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:06:00] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:06:15] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:06:30] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:06:45] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:07:00] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:07:15] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:07:30] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:07:45] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:08:00] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:08:15] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:08:30] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:08:45] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:09:00] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:09:15] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:09:30] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:09:45] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 11:09:45] [CH1:Process] 공정 완료
+# ==== END ====
+# ==== Sputter Run ====
+# started_at = 2026-11-02T12:00:01.103000
+# chamber = CH1
+# process_name = Ar20_O2_1.5
+# origin = ui
+# time_min = 10.00
+# ============================
+[2026-11-02 12:00:01] [CH1:Logger] 새 로그 파일 시작: CH1_Ar20_O2_1.txt
+[2026-11-02 12:00:16] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:00:31] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:00:46] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:01:01] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:01:16] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:01:31] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:01:46] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:02:01] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:02:16] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:02:31] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:02:31] [CH1:Process] ⚠ Reflected 경고: 12.0 W(기준 10.0 W)
+[2026-11-02 12:02:46] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:03:01] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:03:16] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:03:31] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:03:46] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:04:01] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:04:16] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:04:31] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:04:46] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:05:01] [CH1:MFC] [poll] Ar 20.0 sccm, P 5.00 mTorr
+[2026-11-02 12:05:01] [CH1:Process] 공정 실패: 압력 안정화 시간 초과
+[2026-11-02 12:05:01] [CH1:Process] 공정 종료(결과 FAIL)
+# ==== END ====

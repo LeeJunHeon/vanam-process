@@ -1,0 +1,1 @@
+Chamber.Total_program origin/main da1986e — scripts/fixtures/ch12-logs/make_fixture.py 로 만듦
