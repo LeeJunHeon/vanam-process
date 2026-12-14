@@ -56,3 +56,4 @@ next-env.d.ts
 
 # NAS 첨부 파일 폴더(docker-compose 가 /app/uploads 로 마운트, git 에 넣지 않음)
 /uploads/
+/lib/generated/
