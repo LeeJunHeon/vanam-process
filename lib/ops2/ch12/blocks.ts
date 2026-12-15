@@ -15,10 +15,12 @@ import {
 
 /** 장비 web_blocks.WEB_BLOCKS_VERSION 과 같아야 웹 검사를 한다 */
 export const WEB_BLOCKS_VERSION = 1;
+/** 장비 recipe_check.RF_CONT_PULSE_EXCLUSIVE — RF 연속과 RF Pulse 동시 사용 금지(v1 main fb7069b, 블록·행 검사 같은 문구) */
+export const RF_CONT_PULSE_EXCLUSIVE = "RF Power와 RF Pulse는 동시에 사용할 수 없습니다";
 /** 이 파일이 아는 값 사이 규칙(web_blocks.VALUE_RULES id) */
 export const KNOWN_RULES = [
   "chamber_only", "needs_cap", "gas_flow_blank", "ch1_no_n2", "shutter_gun_exists", "power_cap", "pulse_exclusive",
-  "rfp_freq_range", "dcp_off_range", "heater_limit", "main_change_together", "heater_wait_target", "rf_operating_max",
+  "rf_cont_pulse_exclusive", "rfp_freq_range", "dcp_off_range", "heater_limit", "main_change_together", "heater_wait_target", "rf_operating_max",
 ] as const;
 
 export type Cfg = Readonly<Record<string, unknown>>;
@@ -66,6 +68,8 @@ export type Caps = { dc: boolean; dc2: boolean; rf: boolean; dcp: boolean; rfp: 
 export type StepCfg = {
   chamber: number; gunShutters: string[]; basePressure: number; integrationMs: number; pressureWaitTimeoutS: number;
   rfPulsePostOnDelayMs: number; boostTarget: number; powerSelectSettleMs: number;
+  /** SW_POWER_SELECT 자동 제어(PROCESS_POWER_SELECT_AUTO_ENABLED, v1 main da1986e) — false 면 그 단계를 만들지 않음 */
+  psAuto: boolean;
 };
 export type Ch12Env = { defs: Ch12Defs; byType: Map<string, BlockDef>; cfg: Cfg; chamber: 1 | 2; caps: Caps };
 /** 정리된 블록(check_blocks 의 clean) */
@@ -123,7 +127,18 @@ export function stepCfg(defs: Ch12Defs, cfg: Cfg, ch: number): StepCfg {
     rfPulsePostOnDelayMs: pyIntAny(get("rf_pulse_post_on_delay_ms")),
     boostTarget: pyFloatAny(get("boost_target")),
     powerSelectSettleMs: pyIntAny(get("power_select_settle_ms")),
+    psAuto: pyTruthy(cget(cfg, ch, PS_AUTO_KEY, d.ps_auto ?? true)),
   };
+}
+
+/** process_steps.PS_AUTO_KEY·PS_AUTO_OFF_LOG — 채널 키(CHn_) → 공통 키 → 기본 true */
+export const PS_AUTO_KEY = "PROCESS_POWER_SELECT_AUTO_ENABLED";
+export const PS_AUTO_OFF_LOG = "Power Select 자동 제어 꺼짐(설정) — SW_POWER_SELECT 를 바꾸지 않음";
+
+/** process_steps.ps_auto_on — 꺼져 있으면 log 에 꺼짐 줄을 한 번만(같은 목록에 이미 있으면 다시 넣지 않음) */
+export function psAutoOn(sc: StepCfg, log: [string, string][] | null): boolean {
+  if (!sc.psAuto && log && !log.some(([a, b]) => a === "Process" && b === PS_AUTO_OFF_LOG)) log.push(["Process", PS_AUTO_OFF_LOG]);
+  return sc.psAuto;
 }
 
 /** recipe_check.rfp_freq_max_khz — RFPULSE_FREQ_MAX_HZ/1000, 0 이하·오류면 30 kHz */
@@ -341,6 +356,9 @@ function checkOne(env: Ch12Env, b: unknown, path: string, errs: string[], warns:
     }
     if (isNum(o.dcp_power) && isNum(o.rfp_power)) {     // pulse_exclusive
       errs.push(`${pre}: RF Pulse와 DC Pulse는 동시에 사용할 수 없습니다 (같은 시리얼 포트)`);
+    }
+    if (isNum(o.rf_power) && o.rf_power > 0 && isNum(o.rfp_power) && o.rfp_power > 0) {   // rf_cont_pulse_exclusive(v1 main fb7069b)
+      errs.push(`${pre}: ${RF_CONT_PULSE_EXCLUSIVE}`);
     }
     if (isNum(o.rfp_freq_khz)) {                        // rfp_freq_range
       const fmax = rfpFreqMaxKhz(defs, cfg, chamber);

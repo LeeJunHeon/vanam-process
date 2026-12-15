@@ -59,7 +59,9 @@ export function rowLine(r: Row): string {
   const pw = [on("use_dc_power") && `DC ${t("dc_power")} W`, on("use_rf_power") && `RF ${t("rf_power")} W`,
               on("use_dc_pulse") && `DC Pulse ${t("dc_pulse_power")} W`, on("use_rf_pulse") && `RF Pulse ${t("rf_pulse_power")} W`]
     .filter(Boolean).join(" + ") || "파워 없음";
-  const time = t("thickness") ? `두께 ${t("thickness")} nm` : `공정 ${t("process_time") || "0"}분`;
+  // Thickness 모드는 use_thickness=T 일 때만(장비 v1 main f602691) — 아니면 시간 종료(process_time 이 비면 두께 ÷ 증착률로 역산)
+  const time = on("use_thickness") ? `두께 ${t("thickness") || "-"} nm 까지(두께 모니터)`
+    : Number(t("process_time")) > 0 || !t("thickness") ? `공정 ${t("process_time") || "0"}분` : `공정 시간 = 두께 ${t("thickness")} nm ÷ 증착률`;
   return `${gas} · ${pw} · 압력 ${t("working_pressure") || "-"} mTorr · ${time}${on("use_heater") ? ` · 히터 ${t("heater_temp")} °C` : ""}`;
 }
 

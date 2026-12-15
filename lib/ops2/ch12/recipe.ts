@@ -10,7 +10,9 @@
 // 숫자 문구: 정규화 값의 형식(float·int)은 열마다 정해져 있어(normalize_row) 그 형식으로 찍는다.
 // 행 값은 CSV 처럼 글로 오는 것을 기준으로 한다(숫자 값은 str() 로 — JSON 의 5.0 은 웹에서 5 라 문구가 '5' 가 된다).
 // 골든 lib/ops2/ch12/golden/web_ch12_template.json·web_ch12_recipe_check.json 을 npm run ops2:golden 이 확인한다.
-import { capsFromCfg, checkDcPulse, heaterLimitC, rfOperatingMax, rfpFreqMaxKhz, stepCfg, type Caps, type Cfg, type Ch12Defs } from "./blocks";
+import {
+  capsFromCfg, checkDcPulse, heaterLimitC, psAutoOn, RF_CONT_PULSE_EXCLUSIVE, rfOperatingMax, rfpFreqMaxKhz, stepCfg, type Caps, type Cfg, type Ch12Defs,
+} from "./blocks";
 import {
   asciiDigits, fr, fx, g, HMS, isNum, isObj, PY_WS, PyError, pyFloatAny, pyFloatStr, pyGet, pyIntOfFloat, pyMax, pyNum,
   pyRepr, pyRoundInt, pyRoundN, pyStr, pyStrip, pyTruthy,
@@ -195,16 +197,16 @@ export function planRow(raw: Row): RowPlan {
   return { kind: "process", raw: row, delaySec: 0, label: "", disp: "", test: markTestRow(row) };
 }
 
-/** recipe.thickness_mode_of — 두께 모니터 채널이고 thickness > 0 */
-export function thicknessModeOf(thickness: unknown, supported: boolean): boolean {
-  let t = 0.0;
-  try {
-    const s = thickness === null || thickness === undefined ? "" : pyStrip(pyStr(thickness, true));
-    t = s ? pyFloatStr(s) : 0.0;
-  } catch {
-    t = 0.0;
-  }
-  return supported && t > 0.0;
+/** thickness_judge.use_thickness_on — bool 은 그대로, 글이면 T/TRUE/1/Y/YES(대소문자 무시)만 켜짐, 그 밖·없음·공란 = 꺼짐 */
+export function thicknessFlagOn(v: unknown): boolean {
+  if (typeof v === "boolean") return v;
+  if (v === null || v === undefined) return false;
+  return ["T", "TRUE", "1", "Y", "YES"].includes(pyStrip(pyStr(v)).toUpperCase());
+}
+
+/** recipe.thickness_mode_of — use_thickness 켜짐 + 두께 모니터 채널(v1 main f602691). thickness 값만으로는 Thickness 모드가 아니다 */
+export function thicknessModeOf(useThickness: unknown, supported: boolean): boolean {
+  return supported && thicknessFlagOn(useThickness);
 }
 
 // ───────────── 정규화 ─────────────
@@ -317,6 +319,7 @@ export function normalizeRow(raw: Row, chamber: number, caps: Caps, log: Log[], 
     use_power_select: tf(get("power_select", "F")), chuck_position: pos,
     use_heater: tf(get("use_heater", "F")), heater_temp: optFloat("heater_temp"),
     heater_ramp: optFloat("heater_ramp"), heater_soak: optFloat("heater_soak"),
+    use_thickness: tf(get("use_thickness", "F")),   // 두께 모니터로 종료(Thickness 모드) — 공란·열 없음 = 미사용(v1 main f602691)
     tooling: optFloat("tooling"), density: optFloat("density"), z_factor: optFloat("z_factor"),
   };
   if (!res.use_heater && (res.heater_temp !== null || res.heater_ramp !== null || res.heater_soak !== null)) {
@@ -431,7 +434,7 @@ export function checkNormParams(p0: Params, chamber: number, caps: Caps, cfg: Cf
     }
   } else {
     const checked = [p.use_g1, p.use_g2, p.use_g3].filter((x) => pyTruthy(x)).length;
-    if (checked === 0 || checked === 3) errs.push("G1~G3 중 1개 또는 2개만 선택");
+    if (checked === 0) errs.push("G1~G3 중 1개 이상 선택");       // v1 main fb7069b — 건 3개 허용, 0개만 오류
     const useRfp = pyTruthy(p.use_rf_pulse), useDcp = pyTruthy(p.use_dc_pulse);
     if (useRfp) {
       if (!caps.rfp) errs.push("이 챔버는 RF-Pulse를 지원하지 않습니다.");
@@ -446,6 +449,17 @@ export function checkNormParams(p0: Params, chamber: number, caps: Caps, cfg: Cf
         if (numOr0(p.dc_pulse_power) <= 0) errs.push("DC Pulse Target Power(W)는 0보다 커야 합니다.");
         errs.push(...dcp());
       }
+    }
+    // RF 연속 + RF Pulse 동시 사용 금지(v1 main fb7069b — 기준은 시퀀스의 RF 연속 사용과 같다: 체크 + rf_power > 0)
+    if (useRfp && pyTruthy(p.use_rf_power)) {
+      let rfOn = 0.0;
+      try {
+        const v = pyGet(p, "rf_power", 0);
+        rfOn = pyFloatAny(pyTruthy(v) ? v : 0);
+      } catch {
+        rfOn = 0.0;
+      }
+      if (rfOn > 0) errs.push(RF_CONT_PULSE_EXCLUSIVE);
     }
     if (!(pyTruthy(p.use_dc_power) || pyTruthy(p.use_dc_power2) || pyTruthy(p.use_rf_power) || useDcp || useRfp)) {
       errs.push("CH2는 DC1/DC2/RF Power 또는 DC/RF Pulse 중 하나 이상 선택 필요");
@@ -663,6 +677,10 @@ export function templateBlocks(p: Params, chamber: number, cfg: Cfg, defs: Ch12D
       rfp_duty: info.use_rf_pulse ? duty : null, rf_power: kw.rf,
     }));
   }
+  {                                                     // power_on_steps 와 같은 자리에서 '자동 제어 꺼짐' 로그 한 번(v1 main da1986e)
+    const on = (x: number | null) => typeof x === "number" && x > 0;
+    if ((on(kw.rf) && !on(kw.rfp)) || (on(kw.rfp) && sc.chamber === 2)) psAutoOn(sc, log);
+  }
   if (info.use_rf_pulse) {
     const ms = sc.rfPulsePostOnDelayMs;
     out.push(B("wait", `Power Delay ${fx(ms / 1000.0, 0)}초`, { sec: ms / 1000.0 }));
@@ -711,7 +729,7 @@ export function templateFromRow(raw: Row, chamber: number, cfg: Cfg, defs: Ch12D
   }
   const logs: Log[] = [];
   const p = normalizeRow(plan.raw, chamber, caps, logs, uiTargets);
-  if (!plan.test && thicknessModeOf(p.thickness, caps.thickness)) p.thickness_mode = true;
+  if (!plan.test && thicknessModeOf(p.use_thickness, caps.thickness)) p.thickness_mode = true;   // v1 main f602691 — use_thickness 기준
   let blocks: TBlock[], tlog: Log[];
   try {
     [blocks, tlog] = templateBlocks(p, chamber, cfg, defs, caps);
