@@ -119,6 +119,7 @@ export function StatusBand({ bundle, st, connected, conn, mode, equipment, label
   const step = st?.step;
   const alarms = st?.alarms ?? [];
   const left = st?.left ?? {};
+  const recFail = st?.recorder?.ok === false ? st.recorder : null;     // 묶음 28 — 노트북 기록 파일 저장 실패 중
   const rec = st?.recipe;
   const hr = st?.heaterRecipe;
   const rem = remainOf(st, active ? blocks : null);
@@ -217,7 +218,7 @@ export function StatusBand({ bundle, st, connected, conn, mode, equipment, label
         </div>
       )}
 
-      {(st?.paused || hr || st?.stopping || alarms.length > 0 || Object.keys(left).length > 0
+      {(st?.paused || hr || st?.stopping || alarms.length > 0 || Object.keys(left).length > 0 || recFail
         || (st?.heater?.owner && !active) || (st?.heater?.gas && st.heater.gas !== "IDLE")) && (
         <div className="mt-3 space-y-1.5">
           {st?.paused && (
@@ -258,6 +259,12 @@ export function StatusBand({ bundle, st, connected, conn, mode, equipment, label
           )}
           {Object.keys(left).length > 0 && (
             <Issue level="warn"><b>지난 공정이 남긴 출력</b>: {leftText(bundle, left)} 켜져 있음. STOP 으로 정리하세요</Issue>
+          )}
+          {recFail && (
+            <Issue level="warn">
+              <b>기록 저장 실패</b>: 쓰기 실패 {recFail.writeErrors ?? 0}건 · 버림 {recFail.dropped ?? 0}건. 노트북 저장 공간을 확인하세요
+              {detail && recFail.lastError && <span className="ml-1 font-mono">{recFail.lastError}</span>}
+            </Issue>
           )}
         </div>
       )}
