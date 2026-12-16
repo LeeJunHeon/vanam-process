@@ -9,6 +9,6 @@ const noop = () => () => {};
 
 export function Float({ children }: { children: ReactNode }) {
   const client = useSyncExternalStore(noop, () => true, () => false);
-  // 장비 화면은 늘 밝게(.theme-light) — body 에 그려도 장비 화면과 같은 밝은 색을 쓴다
-  return client ? createPortal(<div className="theme-light contents">{children}</div>, document.body) : null;
+  // body 에 그려도 장비 화면과 같은 색을 쓴다(.ops-screen — app/ops-dark.css)
+  return client ? createPortal(<div className="ops-screen contents">{children}</div>, document.body) : null;
 }

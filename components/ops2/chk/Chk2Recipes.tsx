@@ -39,7 +39,7 @@ function Menu({ anchor, onClose, items }: { anchor: HTMLElement; onClose: () => 
   const a = anchor.getBoundingClientRect();
   const top = a.bottom + 4 + 160 > window.innerHeight ? Math.max(8, a.top - 164) : a.bottom + 4;
   return createPortal(
-    <div className="theme-light contents">
+    <div className="ops-screen contents">
       <div className="fixed inset-0 z-[85]" onClick={onClose} />
       <div style={{ left: Math.max(8, Math.min(a.right - 176, window.innerWidth - 184)), top }}
         className={`fixed z-[86] w-44 rounded-[10px] border border-[#D9DDE3] bg-white p-1 ${FS.body} shadow-lg`}>
