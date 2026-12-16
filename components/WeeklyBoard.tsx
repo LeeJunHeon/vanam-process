@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import ProcessEditModal from "@/components/ProcessEditModal";
 import type { ProcessItem } from "@/components/ProcessEditModal";
@@ -39,17 +39,30 @@ export default function WeeklyBoard() {
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Row | null>(null);
+  // 지금 보이는 주의 시작일(YYYY-MM-DD). 응답 반영 여부 판단용
+  const weekRef = useRef(toStr(weekStart));
 
-  // 목록 조회. state 는 응답 콜백에서만 바꾼다.
-  const fetchList = useCallback(
-    () =>
-      fetchJson<Row[]>("/api/processes")
-        .then(
-          (rows) => setItems(rows),
-          (e) => setError(errorMessage(e, "공정을 불러오지 못했습니다.")),
-        ),
-    [],
-  );
+  // 주 이동: 이전 주의 오류를 지우고 기준 주를 바꾼다(조회는 아래 effect 가 한다)
+  const moveWeek = (d: Date) => {
+    weekRef.current = toStr(d);
+    setError(null);
+    setWeekStart(d);
+  };
+
+  // 보이는 주(월~일)의 공정만 조회. 주를 옮기면 다시 받는다. state 는 응답 콜백에서만 바꾼다.
+  // 늦게 온 이전 주 응답이 현재 주를 덮지 않도록 요청한 주와 지금 주가 같을 때만 반영한다.
+  const fetchList = useCallback(() => {
+    const from = toStr(weekStart);
+    const to = toStr(new Date(weekStart.getTime() + 6 * DAY));
+    return fetchJson<Row[]>(`/api/processes?from=${from}&to=${to}`).then(
+      (rows) => {
+        if (weekRef.current === from) setItems(rows);
+      },
+      (e) => {
+        if (weekRef.current === from) setError(errorMessage(e, "공정을 불러오지 못했습니다."));
+      },
+    );
+  }, [weekStart]);
 
   // 다시 불러오기(일정 저장 뒤) — 이전 오류를 지운 뒤 조회한다
   const load = useCallback(() => {
@@ -57,7 +70,7 @@ export default function WeeklyBoard() {
     return fetchList();
   }, [fetchList]);
 
-  // 첫 조회(오류는 초기값 null)
+  // 첫 조회·주 이동 뒤 조회(오류는 초기값 null, 주 이동 때는 moveWeek 가 지운다)
   useEffect(() => {
     fetchList();
   }, [fetchList]);
@@ -107,19 +120,19 @@ export default function WeeklyBoard() {
         <div className="flex items-center gap-1.5">
           <span className="text-[11px] font-semibold text-gray-500">{rangeLabel}</span>
           <button
-            onClick={() => setWeekStart(new Date(weekStart.getTime() - 7 * DAY))}
+            onClick={() => moveWeek(new Date(weekStart.getTime() - 7 * DAY))}
             className="rounded-lg p-1 text-gray-400 hover:bg-gray-100"
           >
             <ChevronLeft size={15} />
           </button>
           <button
-            onClick={() => setWeekStart(mondayOf(new Date()))}
+            onClick={() => moveWeek(mondayOf(new Date()))}
             className="rounded-lg bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600 hover:bg-gray-200"
           >
             이번 주
           </button>
           <button
-            onClick={() => setWeekStart(new Date(weekStart.getTime() + 7 * DAY))}
+            onClick={() => moveWeek(new Date(weekStart.getTime() + 7 * DAY))}
             className="rounded-lg p-1 text-gray-400 hover:bg-gray-100"
           >
             <ChevronRight size={15} />
