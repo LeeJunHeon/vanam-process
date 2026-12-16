@@ -21,7 +21,7 @@ export default function Header({
         </button>
         <span className="text-sm font-semibold text-gray-700">{title}</span>
       </div>
-      <ThemeToggle compact />
+      <ThemeToggle />
     </header>
   );
 }
