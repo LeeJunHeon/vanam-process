@@ -75,6 +75,8 @@ export type Bundle = {
   blocks?: Partial<BlockDefs>;
   stopSequence?: { steps?: SeqStepDef[]; endStopMustKeep?: number[] };
   allStopSequence?: { steps?: SeqStepDef[] };
+  /** 묶음 29(W-30): 프로그램이 스스로 끄는 공정 출력 끄기(펌프·밸브 없음) */
+  outputOffSequence?: { steps?: SeqStepDef[]; keeps?: string };
   eventKinds?: EventKindDef[];                   // 묶음 v11
   paramGroups?: { key: string; label: string }[];   // 묶음 v11 — 설정 묶음 이름
   eventSources?: { source: string; label: string }[];   // 묶음 13 — event context.source → 출처 이름

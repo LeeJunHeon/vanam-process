@@ -262,6 +262,11 @@ export function logLine(b: Bundle | null, e: FeedLike, o?: { plain?: boolean; bl
       : kind === "resume" ? `${s(cd.no)} ${bn}${ps !== null ? ` · 멈춘 시간 ${fmtDur(ps)}` : ""}${by}`
       : kind === "edit" ? `${s(cd.summary) || "순서 고침"}${by}`
       : `${ps !== null ? fmtDur(ps) : ""} 째 · 한도 ${num(cd.maxSec) !== null ? fmtDur(num(cd.maxSec) as number) : "-"}`;
+  } else if (source === "plc" && ["uncommanded_change", "commanded_change", "input_change"].includes(kind) && Array.isArray(cd.changes)) {
+    text = plcChangeText(cd.changes, kind === "commanded_change");      // 묶음 29(W-30) — 무엇이 어떻게 바뀌었는지(값으로)
+  } else if (source === "safety" && kind === "output_off") {
+    text = cleanMessage(msg.replace(/^공정 출력 끄기\s*—\s*/, ""));     // 묶음 29(W-30) — 끈 까닭(장비 문장의 이유 부분)
+    fromMessage = !!text;
   } else if (rl(code) && rl(code) !== name) {
     text = rl(code);
   } else if (!rl(code)) {
@@ -289,6 +294,30 @@ export function logLine(b: Bundle | null, e: FeedLike, o?: { plain?: boolean; bl
     const l = sourceLabel(b, src);
     return l && l !== src && l !== "안전 규칙" && !/이온 게이지/.test(l) ? l : TERM_SOURCE[src] ?? l;
   }
+}
+
+/** PLC 코일·센서 변화(묶음 29, W-30 D) — context.data.changes [{label, on, kind(sensor·coil·ladder), by}] → 글.
+ *  명령 변화: "Gun1 셔터 켜짐 (웹)" — 누가 바꿨는지. 명령 없는 변화: "Water 꺼짐 → Rotary·MV·Turbo 꺼짐" — 센서(원인)를 앞에 */
+const PLC_BY: Record<string, string> = { web: "웹", hmi: "노트북", process: "공정", safety: "안전 순서", heater: "히터 엔진",
+  all_stop: "ALL STOP", shutdown: "프로그램 종료", pending: "보류된 히터 끄기", app: "프로그램" };
+function plcChangeText(list: unknown[], commanded: boolean): string {
+  const items = list.filter(isObj).map((x) => ({ label: s(x.label) || s(x.name), on: x.on === true, kind: s(x.kind), by: s(x.by) }));
+  const join = (xs: typeof items) => {
+    const order: boolean[] = [];
+    const by = new Map<boolean, string[]>();
+    for (const x of xs) {
+      if (!by.has(x.on)) { order.push(x.on); by.set(x.on, []); }
+      const l = by.get(x.on) as string[];
+      if (!l.includes(x.label)) l.push(x.label);
+    }
+    return order.map((on) => `${(by.get(on) as string[]).join("·")} ${on ? "켜짐" : "꺼짐"}`).join(", ");
+  };
+  if (commanded) {
+    const whos = [...new Set(items.map((x) => x.by))];
+    return whos.map((w) => `${join(items.filter((x) => x.by === w))}${w ? ` (${PLC_BY[w] ?? w})` : ""}`).join(", ");
+  }
+  const sens = items.filter((x) => x.kind === "sensor"), rest = items.filter((x) => x.kind !== "sensor");
+  return sens.length && rest.length ? `${join(sens)} → ${join(rest)}` : join(sens.length ? sens : rest);
 }
 
 /** 장비 문장을 대체 글로 쓸 때(W-18) — 코드·주소·한글 없는 괄호 덩어리(주소·오류 이름)·날것 낱말을 빼고 옛 말은 용어표 말로 */

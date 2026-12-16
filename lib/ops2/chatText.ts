@@ -27,7 +27,8 @@ export function alertText(base: string, d: Obj, label: string, runName: string |
 }
 
 /** 이상 글이 되는 사건 — error 수준, safety 알람 발생(fired, warn 이상), 안내 사건(NOTICE_CODES), 경고 이상·복구 사건(WARN_ALERT_CODES·RECOVERY_CODES).
-    PLC 링크 사건은 따로(plc_link) */
+    PLC 링크 사건은 따로(plc_link). 묶음 29(W-30): 공정 출력 끄기(AUTO_OUTPUT_OFF)는 error 라 그대로 이상 글, PLC 명령 없는 변화
+    (PLC_UNCOMMANDED_CHANGE, warn)는 알림 상자·기록에만 — 여기 넣지 않는다(사용자 결정) */
 export function isAlertEvent(d: Obj): boolean {
   const code = str(d.code);
   if (code === "PLC_DISCONNECTED" || code === "PLC_RECONNECTED") return true;
