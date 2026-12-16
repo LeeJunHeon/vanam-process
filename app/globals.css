@@ -1,6 +1,8 @@
 @import "tailwindcss";
 /* 다크 모드 색 표 (밝은 화면은 원래 색 그대로) */
 @import "./theme.css";
+/* 장비 운전 화면 어두운 색 (.ops-screen 안) */
+@import "./ops-dark.css";
 
 :root {
   --background: light-dark(#ffffff, #111317);
@@ -18,7 +20,7 @@ body {
   font-family: "Pretendard", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-/* 항상 밝게 두는 영역(장비 운전 화면 등): 물려받는 글자색도 밝은 화면 값으로 */
+/* 항상 밝게 두는 영역: 물려받는 글자색도 밝은 화면 값으로 */
 .theme-light {
   color: #171717;
 }

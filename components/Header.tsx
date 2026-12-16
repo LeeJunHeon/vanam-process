@@ -1,6 +1,7 @@
 "use client";
 
 import { Menu } from "lucide-react";
+import ThemeToggle from "@/components/ThemeToggle";
 
 export default function Header({
   title,
@@ -20,6 +21,7 @@ export default function Header({
         </button>
         <span className="text-sm font-semibold text-gray-700">{title}</span>
       </div>
+      <ThemeToggle compact />
     </header>
   );
 }

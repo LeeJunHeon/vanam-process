@@ -1,0 +1,146 @@
+/*
+ * 장비 운전 화면(공정 현황·장비별 화면·장비 관리) 어두운 색.
+ * 장비 화면 부품은 색을 클래스·SVG 속성에 글자 그대로 적는다(bg-[#B42318], fill="#3A424D" — 화면 검사 ops2:* 가 이 글자를 확인하고,
+ * 노트북 화면 빌드도 같은 부품을 쓴다). 그래서 부품은 고치지 않고, .ops-screen(AppShell·장비 화면 작은 창) 안에서만
+ * 같은 클래스·속성을 light-dark(원래 값, 어두운 값)으로 덮는다. 밝은 화면은 원래 값 그대로, 노트북 화면(hmi/)은 이 파일을 쓰지 않는다.
+ * 어두운 값 규칙: 바탕은 앱 어두운 화면과 같은 회색 단계, 켜짐(진회색 채움)·꺼짐(회색 테두리) 구분 유지,
+ * 주의·알람은 같은 색 계열로 글자 4.5:1 이상, 빨강·파랑 채움 버튼(흰 글자)은 그대로. 그래프 선 색은 그대로.
+ * 부품에 새 색을 쓰면 여기에도 한 줄 더한다.
+ */
+.ops-screen .\[\&\>tr\]\:border-\[\#EEF0F3\] > tr { border-color: light-dark(#EEF0F3, #2a2e35); }
+.ops-screen .bg-\[\#133A7C\] { background-color: light-dark(#133A7C, #6a9cf5); }
+.ops-screen .bg-\[\#1B1F24\] { background-color: light-dark(#1B1F24, #3f454e); }
+.ops-screen .bg-\[\#3A424D\] { background-color: light-dark(#3A424D, #6b7480); }
+.ops-screen .bg-\[\#8A929D\] { background-color: light-dark(#8A929D, #7d848e); }
+.ops-screen .bg-\[\#C9CED6\] { background-color: light-dark(#C9CED6, #4b525c); }
+.ops-screen .bg-\[\#E3E6EA\] { background-color: light-dark(#E3E6EA, #30353d); }
+.ops-screen .bg-\[\#E8EEFC\] { background-color: light-dark(#E8EEFC, #1f2a3e); }
+.ops-screen .bg-\[\#E8EEFC\]\/40 { background-color: light-dark(color-mix(in oklab, #E8EEFC 40%, transparent), color-mix(in oklab, #1f2a3e 40%, transparent)); }
+.ops-screen .bg-\[\#E8EEFC\]\/60 { background-color: light-dark(color-mix(in oklab, #E8EEFC 60%, transparent), color-mix(in oklab, #1f2a3e 60%, transparent)); }
+.ops-screen .bg-\[\#EEF0F3\] { background-color: light-dark(#EEF0F3, #262a30); }
+.ops-screen .bg-\[\#EEF3FF\] { background-color: light-dark(#EEF3FF, #1c2638); }
+.ops-screen .bg-\[\#EEF4FF\] { background-color: light-dark(#EEF4FF, #1c2638); }
+.ops-screen .bg-\[\#EEF5FF\] { background-color: light-dark(#EEF5FF, #1c2638); }
+.ops-screen .bg-\[\#F5F6F8\] { background-color: light-dark(#F5F6F8, #202328); }
+.ops-screen .bg-\[\#F5F8FF\] { background-color: light-dark(#F5F8FF, #1c2638); }
+.ops-screen .bg-\[\#FBFBFC\] { background-color: light-dark(#FBFBFC, #1c1f24); }
+.ops-screen .bg-\[\#FEE4E2\] { background-color: light-dark(#FEE4E2, #3d2426); }
+.ops-screen .bg-\[\#FEE4E2\]\/60 { background-color: light-dark(color-mix(in oklab, #FEE4E2 60%, transparent), color-mix(in oklab, #3d2426 60%, transparent)); }
+.ops-screen .bg-\[\#FFFAEB\] { background-color: light-dark(#FFFAEB, #362d1f); }
+.ops-screen .bg-\[\#ffcdd2\] { background-color: light-dark(#ffcdd2, #4d2629); }
+.ops-screen .border-\[\#1D4ED8\] { border-color: light-dark(#1D4ED8, #6a9cf5); }
+.ops-screen .border-\[\#3A424D\] { border-color: light-dark(#3A424D, #6b7480); }
+.ops-screen .border-\[\#8A929D\] { border-color: light-dark(#8A929D, #7d848e); }
+.ops-screen .border-\[\#B42318\] { border-color: light-dark(#B42318, #e0675d); }
+.ops-screen .border-\[\#B54708\] { border-color: light-dark(#B54708, #d58a3a); }
+.ops-screen .border-\[\#B9D3F5\] { border-color: light-dark(#B9D3F5, #35507f); }
+.ops-screen .border-\[\#C7D5FB\] { border-color: light-dark(#C7D5FB, #35507f); }
+.ops-screen .border-\[\#C7D7FE\] { border-color: light-dark(#C7D7FE, #35507f); }
+.ops-screen .border-\[\#C9CED6\] { border-color: light-dark(#C9CED6, #646b75); }
+.ops-screen .border-\[\#D9DDE3\] { border-color: light-dark(#D9DDE3, #3a4049); }
+.ops-screen .border-\[\#E3E6EA\] { border-color: light-dark(#E3E6EA, #30353d); }
+.ops-screen .border-\[\#EEF0F3\] { border-color: light-dark(#EEF0F3, #2a2e35); }
+.ops-screen .border-\[\#F5D9A8\] { border-color: light-dark(#F5D9A8, #6b5230); }
+.ops-screen .border-\[\#F7C1BB\] { border-color: light-dark(#F7C1BB, #6e3532); }
+.ops-screen .disabled\:bg-\[\#F5F6F8\]:disabled { background-color: light-dark(#F5F6F8, #202328); }
+.ops-screen .disabled\:text-\[\#5B6470\]:disabled { color: light-dark(#5B6470, #a8afb8); }
+.ops-screen .disabled\:text-\[\#8A929D\]:disabled { color: light-dark(#8A929D, #959ca6); }
+.ops-screen .divide-\[\#F0F2F4\] > :not(:last-child) { border-color: light-dark(#F0F2F4, #2a2e35); }
+.ops-screen .focus-visible\:outline-\[\#1D4ED8\]:focus-visible { outline-color: light-dark(#1D4ED8, #6a9cf5); }
+.ops-screen .focus\:border-\[\#1D4ED8\]:focus { border-color: light-dark(#1D4ED8, #6a9cf5); }
+.ops-screen .focus\:outline-\[\#1D4ED8\]:focus { outline-color: light-dark(#1D4ED8, #6a9cf5); }
+.ops-screen .hover\:bg-\[\#1D4ED8\]:hover { background-color: light-dark(#1D4ED8, #1D4ED8); }
+.ops-screen .hover\:bg-\[\#1E40AF\]:hover { background-color: light-dark(#1E40AF, #1E40AF); }
+.ops-screen .hover\:bg-\[\#3A424D\]:hover { background-color: light-dark(#3A424D, #6b7480); }
+.ops-screen .hover\:bg-\[\#912018\]:hover { background-color: light-dark(#912018, #912018); }
+.ops-screen .hover\:bg-\[\#E3E6EA\]:hover { background-color: light-dark(#E3E6EA, #30353d); }
+.ops-screen .hover\:bg-\[\#E8EEFC\]:hover { background-color: light-dark(#E8EEFC, #1f2a3e); }
+.ops-screen .hover\:bg-\[\#E8EEFC\]\/40:hover { background-color: light-dark(color-mix(in oklab, #E8EEFC 40%, transparent), color-mix(in oklab, #1f2a3e 40%, transparent)); }
+.ops-screen .hover\:bg-\[\#EEF0F3\]:hover { background-color: light-dark(#EEF0F3, #262a30); }
+.ops-screen .hover\:bg-\[\#EEF4FF\]:hover { background-color: light-dark(#EEF4FF, #1c2638); }
+.ops-screen .hover\:bg-\[\#F5F6F8\]:hover { background-color: light-dark(#F5F6F8, #202328); }
+.ops-screen .hover\:bg-\[\#FEE4E2\]:hover { background-color: light-dark(#FEE4E2, #3d2426); }
+.ops-screen .hover\:border-\[\#1D4ED8\]:hover { border-color: light-dark(#1D4ED8, #6a9cf5); }
+.ops-screen .hover\:border-\[\#C9CED6\]:hover { border-color: light-dark(#C9CED6, #646b75); }
+.ops-screen .hover\:text-\[\#1B1F24\]:hover { color: light-dark(#1B1F24, #e8eaed); }
+.ops-screen .outline-\[\#1D4ED8\] { outline-color: light-dark(#1D4ED8, #6a9cf5); }
+.ops-screen .placeholder\:text-\[\#8A929D\]::placeholder { color: light-dark(#8A929D, #959ca6); }
+.ops-screen .ring-\[\#1D4ED8\] { --tw-ring-color: light-dark(#1D4ED8, #6a9cf5); }
+.ops-screen .text-\[\#133A7C\] { color: light-dark(#133A7C, #a8c7fa); }
+.ops-screen .text-\[\#1B1F24\] { color: light-dark(#1B1F24, #e8eaed); }
+.ops-screen .text-\[\#1D4ED8\] { color: light-dark(#1D4ED8, #8ab4f8); }
+.ops-screen .text-\[\#1E3A8A\] { color: light-dark(#1E3A8A, #a8c7fa); }
+.ops-screen .text-\[\#37474f\] { color: light-dark(#37474f, #b4bac2); }
+.ops-screen .text-\[\#3A424D\] { color: light-dark(#3A424D, #cdd1d6); }
+.ops-screen .text-\[\#4B5560\] { color: light-dark(#4B5560, #b4bac2); }
+.ops-screen .text-\[\#5B6470\] { color: light-dark(#5B6470, #a8afb8); }
+.ops-screen .text-\[\#8A929D\] { color: light-dark(#8A929D, #959ca6); }
+.ops-screen .text-\[\#B42318\] { color: light-dark(#B42318, #ff8f85); }
+.ops-screen .text-\[\#B54708\] { color: light-dark(#B54708, #f5b065); }
+.ops-screen .text-\[\#ef6c00\] { color: light-dark(#ef6c00, #ffb067); }
+@container (width >= 1100px) { .ops-screen .\@\[1100px\]\:border-\[\#E3E6EA\] { border-color: light-dark(#E3E6EA, #30353d); } }
+.ops-screen :is(text, tspan)[fill="#111827" i] { fill: light-dark(#111827, #e8eaed); }
+.ops-screen [stroke="#111827" i] { stroke: light-dark(#111827, #9ca3ad); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#133A7C" i] { fill: light-dark(#133A7C, #6a9cf5); }
+.ops-screen :is(text, tspan)[fill="#133A7C" i] { fill: light-dark(#133A7C, #a8c7fa); }
+.ops-screen [stroke="#133A7C" i] { stroke: light-dark(#133A7C, #a8c7fa); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#1B1F24" i] { fill: light-dark(#1B1F24, #3f454e); }
+.ops-screen :is(text, tspan)[fill="#1B1F24" i] { fill: light-dark(#1B1F24, #e8eaed); }
+.ops-screen [stroke="#1B1F24" i] { stroke: light-dark(#1B1F24, #e8eaed); }
+.ops-screen :is(text, tspan)[fill="#1D4ED8" i] { fill: light-dark(#1D4ED8, #8ab4f8); }
+.ops-screen [stroke="#1D4ED8" i] { stroke: light-dark(#1D4ED8, #6a9cf5); }
+.ops-screen :is(text, tspan)[fill="#1E3A8A" i] { fill: light-dark(#1E3A8A, #a8c7fa); }
+.ops-screen :is(text, tspan)[fill="#2B2A28" i] { fill: light-dark(#2B2A28, #e8eaed); }
+.ops-screen :is(text, tspan)[fill="#374151" i] { fill: light-dark(#374151, #a8afb8); }
+.ops-screen :is(text, tspan)[fill="#37474F" i] { fill: light-dark(#37474F, #b4bac2); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#3A424D" i] { fill: light-dark(#3A424D, #6b7480); }
+.ops-screen :is(text, tspan)[fill="#3A424D" i] { fill: light-dark(#3A424D, #cdd1d6); }
+.ops-screen [stroke="#3A424D" i] { stroke: light-dark(#3A424D, #6b7480); }
+.ops-screen :is(text, tspan)[fill="#4B5560" i] { fill: light-dark(#4B5560, #b4bac2); }
+.ops-screen :is(text, tspan)[fill="#52514E" i] { fill: light-dark(#52514E, #a8afb8); }
+.ops-screen [stroke="#52514E" i] { stroke: light-dark(#52514E, #a8afb8); }
+.ops-screen :is(text, tspan)[fill="#5B6470" i] { fill: light-dark(#5B6470, #a8afb8); }
+.ops-screen [stroke="#5B6470" i] { stroke: light-dark(#5B6470, #a8afb8); }
+.ops-screen :is(text, tspan)[fill="#8A8984" i] { fill: light-dark(#8A8984, #a8afb8); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#8A929D" i] { fill: light-dark(#8A929D, #7d848e); }
+.ops-screen :is(text, tspan)[fill="#8A929D" i] { fill: light-dark(#8A929D, #959ca6); }
+.ops-screen [stroke="#8A929D" i] { stroke: light-dark(#8A929D, #7d848e); }
+.ops-screen :is(text, tspan)[fill="#B42318" i] { fill: light-dark(#B42318, #ff8f85); }
+.ops-screen [stroke="#B42318" i] { stroke: light-dark(#B42318, #e0675d); }
+.ops-screen :is(text, tspan)[fill="#B54708" i] { fill: light-dark(#B54708, #f5b065); }
+.ops-screen [stroke="#B54708" i] { stroke: light-dark(#B54708, #d58a3a); }
+.ops-screen [stroke="#B9D3F5" i] { stroke: light-dark(#B9D3F5, #35507f); }
+.ops-screen [stroke="#C7D5FB" i] { stroke: light-dark(#C7D5FB, #35507f); }
+.ops-screen [stroke="#C7D7FE" i] { stroke: light-dark(#C7D7FE, #35507f); }
+.ops-screen [stroke="#C9C8C2" i] { stroke: light-dark(#C9C8C2, #646b75); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#C9CED6" i] { fill: light-dark(#C9CED6, #4b525c); }
+.ops-screen [stroke="#C9CED6" i] { stroke: light-dark(#C9CED6, #646b75); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#D9DDE3" i] { fill: light-dark(#D9DDE3, #3a4049); }
+.ops-screen [stroke="#D9DDE3" i] { stroke: light-dark(#D9DDE3, #3a4049); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#E3E6EA" i] { fill: light-dark(#E3E6EA, #30353d); }
+.ops-screen [stroke="#E3E6EA" i] { stroke: light-dark(#E3E6EA, #30353d); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#E5E7EB" i] { fill: light-dark(#E5E7EB, #30353d); }
+.ops-screen [stroke="#E5E7EB" i] { stroke: light-dark(#E5E7EB, #30353d); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#E8EEFC" i] { fill: light-dark(#E8EEFC, #1f2a3e); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#E9E8E4" i] { fill: light-dark(#E9E8E4, #2a2e35); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#ECEBE7" i] { fill: light-dark(#ECEBE7, #30353d); }
+.ops-screen [stroke="#ECEBE7" i] { stroke: light-dark(#ECEBE7, #30353d); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#EEF0F3" i] { fill: light-dark(#EEF0F3, #262a30); }
+.ops-screen [stroke="#EEF0F3" i] { stroke: light-dark(#EEF0F3, #2a2e35); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#EEF3FF" i] { fill: light-dark(#EEF3FF, #1c2638); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#EEF4FF" i] { fill: light-dark(#EEF4FF, #1c2638); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#EEF5FF" i] { fill: light-dark(#EEF5FF, #1c2638); }
+.ops-screen :is(text, tspan)[fill="#EF6C00" i] { fill: light-dark(#EF6C00, #ffb067); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#F0F2F4" i] { fill: light-dark(#F0F2F4, #24282e); }
+.ops-screen [stroke="#F0F2F4" i] { stroke: light-dark(#F0F2F4, #2a2e35); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#F3F4F6" i] { fill: light-dark(#F3F4F6, #262a31); }
+.ops-screen [stroke="#F3F4F6" i] { stroke: light-dark(#F3F4F6, #262a31); }
+.ops-screen [stroke="#F5D9A8" i] { stroke: light-dark(#F5D9A8, #6b5230); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#F5F6F8" i] { fill: light-dark(#F5F6F8, #202328); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#F5F8FF" i] { fill: light-dark(#F5F8FF, #1c2638); }
+.ops-screen [stroke="#F7C1BB" i] { stroke: light-dark(#F7C1BB, #6e3532); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#FBFBFC" i] { fill: light-dark(#FBFBFC, #1c1f24); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#FEE4E2" i] { fill: light-dark(#FEE4E2, #3d2426); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#FFCDD2" i] { fill: light-dark(#FFCDD2, #4d2629); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#FFFAEB" i] { fill: light-dark(#FFFAEB, #362d1f); }
+.ops-screen :is(rect, circle, ellipse, path, polygon, polyline)[fill="#FFFFFF" i] { fill: light-dark(#FFFFFF, #1a1d22); }
