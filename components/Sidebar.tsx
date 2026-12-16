@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Workflow, LayoutDashboard, ClipboardList, ListChecks, Layers, History, Gauge, Cpu, X, LogOut, ArrowLeft } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 import { visibleNav, type NavIconName, type NavItem, type Page, type Workspace } from "@/lib/navMenu";
-import ThemeToggle from "@/components/ThemeToggle";
 
 interface SidebarProps {
   workspace: Workspace;
@@ -180,9 +179,6 @@ export default function Sidebar({
             >
               <LogOut size={16} />
             </button>
-          </div>
-          <div className="px-3 pt-1">
-            <ThemeToggle className="w-full" />
           </div>
         </div>
       </aside>
