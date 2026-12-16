@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Workflow, LayoutDashboard, ClipboardList, ListChecks, Layers, History, Gauge, Cpu, X, LogOut, ArrowLeft } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 import { visibleNav, type NavIconName, type NavItem, type Page, type Workspace } from "@/lib/navMenu";
+import ThemeToggle from "@/components/ThemeToggle";
 
 interface SidebarProps {
   workspace: Workspace;
@@ -102,8 +103,8 @@ export default function Sidebar({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               {/* 포털 lib/portal-apps.ts 와 같은 값(아이콘·iconBgColor·iconColor, 32px 상자·아이콘 16px·strokeWidth 1.8) — 바꿀 때 같이 바꿀 것 */}
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#fffbeb]">
-                <Workflow size={16} color="#d97706" strokeWidth={1.8} />
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--ui-amber-50)]">
+                <Workflow size={16} style={{ color: "var(--ui-text-amber-600)" }} strokeWidth={1.8} />
               </div>
               <div>
                 <h1 className="text-sm font-bold text-gray-900">공정 관리</h1>
@@ -179,6 +180,9 @@ export default function Sidebar({
             >
               <LogOut size={16} />
             </button>
+          </div>
+          <div className="px-3 pt-1">
+            <ThemeToggle className="w-full" />
           </div>
         </div>
       </aside>
