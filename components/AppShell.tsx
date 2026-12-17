@@ -20,6 +20,10 @@ import {
 import { readPageParam, sendLauncherUsage, writePageParam } from "@/lib/launcher";
 
 const WS_STORAGE_KEY = "vanam-process:workspace";
+// 장비 화면 — 색을 글자 그대로 적은 부품이라 어두운 색은 app/ops-dark.css 가 .ops-screen 안에서 덮는다
+const OPS_PAGES = new Set<Page>([
+  "opsDashboard", "equipCh12v2", "equipChk2", "equipRayvac", "equipNcd", "equipEvap", "equipInline", "ops2Admin",
+]);
 
 // 주소에 쓸 page 값 — 기본 화면(업무 대시보드)이면 null(파라미터 삭제)
 const pageParamFor = (ws: Workspace, pg: Page) =>
@@ -117,7 +121,8 @@ export default function AppShell() {
           title={PAGE_TITLE[page]}
           onToggleSidebar={() => setSidebarOpen((o) => !o)}
         />
-        <main className="flex-1 overflow-y-auto bg-gray-50">
+        {/* 장비 화면(공정 현황·장비별 화면·장비 관리): 어두운 색은 app/ops-dark.css (밝은 화면은 원래 색 그대로) */}
+        <main className={`flex-1 overflow-y-auto bg-gray-50 ${OPS_PAGES.has(page) ? "ops-screen" : ""}`}>
           {page === "dashboard" && <DashboardPage />}
           {page === "processes" && <ProcessesPage />}
           {page === "orders" && <OrdersPage />}

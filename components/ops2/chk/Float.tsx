@@ -9,5 +9,6 @@ const noop = () => () => {};
 
 export function Float({ children }: { children: ReactNode }) {
   const client = useSyncExternalStore(noop, () => true, () => false);
-  return client ? createPortal(children, document.body) : null;
+  // body 에 그려도 장비 화면과 같은 색을 쓴다(.ops-screen — app/ops-dark.css)
+  return client ? createPortal(<div className="ops-screen contents">{children}</div>, document.body) : null;
 }

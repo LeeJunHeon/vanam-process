@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession, isAdminSession } from "@/lib/auth-helpers";
+import { parseRange } from "@/lib/dateRange";
 
 export const runtime = "nodejs";
 
-// GET /api/processes?q= — 공정 목록.
+// GET /api/processes?q=&from=&to= — 공정 목록·일정(예정 시작일 plannedStart·상태·담당자·발주).
+// from/to(YYYY-MM-DD)로 예정 시작일 기간을 거른다(양끝 포함, 둘 다 주거나 둘 다 빼기, 최대 400일).
 // 관리자는 전체, 일반 직원은 본인 담당 공정만 (서버에서 강제).
 export async function GET(request: Request) {
   const _auth = await requireSession();
@@ -15,12 +17,15 @@ export async function GET(request: Request) {
     const q = searchParams.get("q")?.trim();
     const admin = isAdminSession(_auth.session);
     const myEmail = (_auth.session.user?.email ?? "").toLowerCase();
+    const range = parseRange(searchParams.get("from"), searchParams.get("to"));
+    if ("error" in range) return NextResponse.json({ error: range.error }, { status: 400 });
 
     const items = await prisma.workOrderProcess.findMany({
       where: {
         deletedAt: null,
         order: { deletedAt: null },
         ...(admin ? {} : { owner: { email: { equals: myEmail, mode: "insensitive" } } }),
+        ...(range.where ? { plannedStart: range.where } : {}),
         ...(q
           ? {
               OR: [

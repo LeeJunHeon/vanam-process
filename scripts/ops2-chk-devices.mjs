@@ -9,6 +9,10 @@
 //  ④ W-26 끊기면 지금 값은 "—"(lib/ops2/chk/conn showsNow·blindState): 운전 대시보드 CHK 박스 — 9 s 는 값, 11 s·15 시간은 네 칸 "—"·단위 없음·
 //     상태 칩 한 줄이 칩 하나("끊김 — 지금 상태를 모름"). CHK 화면 장비 박스·HMI·추세 — 끊김(connected=false)이면 압력·Ar·RF For·TC1·TC2·IG
 //     값 "—", 셔터·MV 는 '모름', 추세 선(지난 값)은 그대로. 노트북 화면 stream 끊김도 같은 결과, 다시 붙으면 값이 돌아온다
+//  ⑤ W-29(묶음 28): 기록 저장 상태(state.recorder)는 지금 값이라 끊기면 비움. 구글챗 — 기록 저장 실패·DC·RF Pulse OFF 확인 안 됨(warn)은
+//     이상 글, 기록 저장 복구는 ✅ 복구 글, 그 밖 warn(웹 끊김 등)은 지금처럼 챗에 없음(lib/ops2/chatText)
+//  ⑥ W-30(묶음 29): 공정 출력 끄기(AUTO_OUTPUT_OFF, error)는 기존 이상 글 길. PLC 명령 없는 변화(PLC_UNCOMMANDED_CHANGE, warn)는
+//     알림 상자·기록에만(isAlertEvent 아님), 명령 변화·센서 변화(info)는 기록 탭에만. 묶음 사건 이름·outputOffSequence 확인
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -162,7 +166,9 @@ console.log("④ W-26 끊기면 지금 값은 '—'");
       export { default as Chk2Hmi } from "./components/ops2/chk/Chk2Hmi";
       export { default as Chk2Trend } from "./components/ops2/chk/Chk2Trend";
       export { Chk2ModeContext } from "./components/ops2/chk/mode";
-      export { StopButtons } from "./components/ops2/chk/Chk2Status";` },
+      export { StopButtons } from "./components/ops2/chk/Chk2Status";
+      export { alertText, isAlertEvent } from "./lib/ops2/chatText";
+      export { alertLines, chkLines } from "./components/ops2/chk/logView";` },
   });
   const U = await import(`${pathToFileURL(out3).href}?t=${Date.now()}`);
   const { renderToStaticMarkup } = await import("react-dom/server");
@@ -267,6 +273,46 @@ console.log("④ W-26 끊기면 지금 값은 '—'");
     back.heater.includes("149.8"), back.shut.includes("열림"), back.vac.includes("열림")], [true, true, true, true, true, true, true]);
   const d1 = dash(1000);
   eq("다시 붙음 — 대시보드 값·칩 돌아옴", [d1.includes("3.21 mTorr"), d1.includes("끊김 — 지금 상태를 모름"), chips(d1).length >= 4], [true, false, true]);
+  // ⑤ W-29
+  const recSt = { ...stNow, recorder: { ok: false, writeErrors: 2, dropped: 0, lastError: "OSError('disk full')" } };
+  eq("W-29 — 끊기면 기록 저장 상태도 비움(원래 state 는 그대로)", [U.blindState(recSt).recorder, recSt.recorder.ok], [undefined, false]);
+  const ev = (code, level, source, kind) => ({ code, level, message: "x", context: { source, kind } });
+  eq("W-29 — 챗: 기록 저장 실패·복구·DC·RF Pulse OFF 확인 안 됨은 알림, 웹 끊김(warn)·기록 없는 info 는 아님",
+    [ev("RECORDER_FAILED", "warn", "app", "recorder_failed"), ev("RECORDER_RECOVERED", "info", "app", "recorder_recovered"),
+     ev("DC_OFF_UNCONFIRMED", "warn", "process", "warn"), ev("RFP_OFF_UNCONFIRMED", "warn", "rfp", "off_unconfirmed"),
+     ev("UPLINK_DOWN", "warn", "uplink", "uplink_down"), ev("INTERNAL_ERROR_RECOVERED", "info", "app", "internal_recovered")].map(U.isAlertEvent),
+    [true, true, true, true, false, false]);
+  eq("W-29 — 챗 글: 실패는 ⚠️ 이상, 복구는 ✅ 복구",
+    [U.alertText("CHK", ev("RECORDER_FAILED", "warn", "app", "recorder_failed"), "기록 저장 실패", null).startsWith("⚠️ CHK 이상: 기록 저장 실패"),
+     U.alertText("CHK", ev("RECORDER_RECOVERED", "info", "app", "recorder_recovered"), "기록 저장 복구", null).startsWith("✅ CHK 복구: 기록 저장 복구")],
+    [true, true]);
+  // ⑥ W-30 — 공정 출력 끄기(error)는 기존 이상 알림 길, PLC 명령 없는 변화(warn)는 알림 상자·기록에만(구글챗 아님)
+  // 장비 PlcDriver 사건 모양 그대로 — context.data.changes [{name, label, on, kind, by}]
+  const chg = (name, label, on, kind, by) => ({ name, label, on, kind, ...(by ? { by } : {}) });
+  const unc = { code: "PLC_UNCOMMANDED_CHANGE", level: "warn", message: "Water 꺼짐 → Rotary·MV·Turbo 꺼짐 (프로그램 명령 아님)",
+    context: { source: "plc", kind: "uncommanded_change", data: { changes: [chg("water", "Water", false, "sensor"),
+      chg("rotary", "Rotary", false, "coil"), chg("mv", "MV", false, "coil"), chg("turbo", "Turbo", false, "coil")], window_s: 2 } } };
+  const cmd = { code: "PLC_COMMANDED_CHANGE", level: "info", message: "Gun1 셔터 켜짐 (웹)",
+    context: { source: "plc", kind: "commanded_change", data: { changes: [chg("s1", "Gun1 셔터", true, "coil", "web")] } } };
+  const off = { ...ev("AUTO_OUTPUT_OFF", "error", "safety", "output_off"), message: "공정 출력 끄기 — 1초 처리 멈춤(1초 기록이 5.7 s 동안 닫히지 않음)" };
+  eq("W-30 — 챗: 공정 출력 끄기(error)는 알림, PLC 명령 없는 변화(warn)·명령 변화·센서 변화(info)는 아님",
+    [off, unc, cmd, ev("PLC_INPUT_CHANGE", "info", "plc", "input_change")].map(U.isAlertEvent), [true, false, false, false]);
+  const ts = new Date().toISOString();
+  const feed30 = [unc, cmd, off].map((data, i) => ({ id: `w30-${i}`, ts, type: "event", data }));
+  const al = U.alertLines(B, feed30, Date.now());
+  const byCode = Object.fromEntries(al.map((r) => [r.e.data.code, r]));
+  eq("W-30 — 알림 상자: 명령 없는 변화(warn)·공정 출력 끄기(error)는 보이고 이름은 묶음대로, 명령 변화(info)는 기록 탭에만",
+    [al.length, byCode.PLC_UNCOMMANDED_CHANGE?.source, byCode.PLC_UNCOMMANDED_CHANGE?.kind, byCode.PLC_UNCOMMANDED_CHANGE?.text,
+     byCode.AUTO_OUTPUT_OFF?.kind, byCode.AUTO_OUTPUT_OFF?.text.startsWith("1초 처리 멈춤"), byCode.PLC_COMMANDED_CHANGE],
+    [2, "PLC", "명령 없이 바뀜", "Water 꺼짐 → Rotary·MV·Turbo 꺼짐", "공정 출력 끄기", true, undefined]);
+  const all30 = U.chkLines(B, feed30);
+  eq("W-30 — 기록: 명령 변화는 info 줄로 남고 누가 바꿨는지 글에", [all30[1].level, all30[1].kind, all30[1].text], ["info", "명령으로 바뀜", "Gun1 셔터 켜짐 (웹)"]);
+  const kinds = new Map((B.eventKinds ?? []).map((k) => [`${k.source}/${k.kind}`, k]));
+  eq("W-30 — 묶음 사건 종류: 이름·평소/상세", [kinds.get("safety/output_off")?.label, kinds.get("plc/uncommanded_change")?.level, kinds.get("plc/commanded_change")?.level],
+    ["공정 출력 끄기", "main", "detail"]);
+  eq("W-30 — 묶음: 공정 출력 끄기 순서에 펌프·밸브 단계(PLC_OUTPUTS_OFF) 없음, ALL STOP 순서에는 있음",
+    [(B.outputOffSequence?.steps ?? []).some((s) => s.act === "PLC_OUTPUTS_OFF"), (B.outputOffSequence?.steps ?? []).length > 0,
+     (B.allStopSequence?.steps ?? []).some((s) => s.act === "PLC_OUTPUTS_OFF")], [false, true, true]);
 }
 
 if (fails.length) {

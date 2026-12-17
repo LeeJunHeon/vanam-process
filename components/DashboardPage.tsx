@@ -65,7 +65,7 @@ function Section({
       <div className={`flex items-center gap-1.5 border-b border-gray-50 px-3 py-2.5 ${accent}`}>
         {icon}
         <span className="text-[13px] font-bold">{title}</span>
-        <span className="text-[11px] font-semibold opacity-60">{count}</span>
+        <span className="text-[11px] font-semibold text-dim">{count}</span>
       </div>
       {count === 0 ? (
         <div className="px-3 py-5 text-center text-[12px] text-gray-300">{empty}</div>

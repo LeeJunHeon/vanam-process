@@ -61,5 +61,5 @@ export function blindState<T extends object>(st: T | null): T | null {
   // 공정 중 값 바꾸기 항목은 줄(무엇을·어디서 쓰는지·레시피 값·마지막 수정)을 남기고 지금 값만 비운다 — 주요 값 칸·값 바꾸기 표가 그대로
   const adj = (st as { adjust?: Record<string, unknown>[] | null }).adjust;
   const adjust = Array.isArray(adj) ? adj.map((a) => ({ ...a, value: null, busy: false })) : adj ?? null;
-  return { ...st, snapshot: {}, links: off, heater: undefined, alarms: [], adjust, left: {}, uplink: undefined, blind: true, had, shape } as T;
+  return { ...st, snapshot: {}, links: off, heater: undefined, alarms: [], adjust, left: {}, uplink: undefined, recorder: undefined, blind: true, had, shape } as T;
 }

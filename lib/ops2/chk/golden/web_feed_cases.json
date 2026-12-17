@@ -1,15 +1,15 @@
 {
  "_출처": {
-  "챔버K": "rewrite/v2 fbf1b33 (fbf1b33b6fe50bf2746a3e96e217acc62f617c09)",
+  "챔버K": "rewrite/v2 25a41ed (25a41ed3fce7d0b043049859918d42a1fcb7d0d3)",
   "file": "v2/tests/golden/web_feed_cases.json",
   "설명": "v2.tools.make_web_feed_golden 이 만든 봉투(손으로 고치지 않음). npm run ops2:chk-feed 가 평소 보기 줄로 그려 검사"
  },
- "exportVersion": 25,
- "bundleHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+ "exportVersion": 29,
+ "bundleHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
  "bundle": {
-  "version": 25,
-  "hash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
-  "paramSchemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+  "version": 29,
+  "hash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
+  "paramSchemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
   "configVersion": null,
   "overriddenKeys": [],
   "params": [
@@ -500,6 +500,18 @@
     "desc": "PLC 안전 비트(MV·인터락·히터)를 읽는 주기입니다. 기본 250 ms 면 1초에 4번 읽고, 그중 정각 회차 값을 1초 기록에 씁니다."
    },
    {
+    "key": "TICK_STALL_ALL_STOP_SEC",
+    "group": "tick",
+    "label": "1초 처리 멈춤 공정 출력 끄기",
+    "desc": "1초 기록 한 줄이 이 시간 동안 하나도 닫히지 않거나 1초 처리 스레드가 죽으면, 따로 도는 감시가 켜진 파워·가스·셔터·히터·Filament 를 한 번 끕니다. 펌프·밸브는 그대로이며 켜진 출력이 없으면 알림만 남깁니다."
+   },
+   {
+    "key": "INTERNAL_ERROR_ALL_STOP_COUNT",
+    "group": "tick",
+    "label": "같은 처리 연속 오류 공정 출력 끄기",
+    "desc": "1초 처리 가운데 제어에 쓰는 호출(PLC·Ion Gauge 1초 처리, 공정, 히터, 안전 규칙)이 이 횟수만큼 이어서 프로그램 오류를 내고 출력이 켜져 있으면 파워·가스·셔터·히터·Filament 를 한 번 끕니다. 한 번 오류면 공정 중단·히터 끄기만 하고 펌프·밸브는 늘 그대로입니다."
+   },
+   {
     "key": "PLC_READ_DEADLINE_MS",
     "group": "comm_plc",
     "label": "PLC 읽기 마감",
@@ -624,6 +636,18 @@
     "group": "plc",
     "label": "MV 인터락 해제 지속 중단",
     "desc": "공정 중 MV 인터락 신호가 이 시간 이상 이어서 꺼져 있으면 공정을 중단합니다. 이보다 짧게 끊겼다 돌아오면 기록만 남깁니다."
+   },
+   {
+    "key": "PLC_CMD_ATTRIB_SEC",
+    "group": "plc",
+    "label": "PLC 명령 변화 인정 시간",
+    "desc": "프로그램이 PLC 코일에 쓴 뒤 이 시간 안에 그 코일이 같은 값으로 바뀌면 명령에 의한 변화로 기록합니다. 이 시간이 지나 바뀌면 명령 없이 바뀐 것으로 보고 경고를 냅니다."
+   },
+   {
+    "key": "PLC_CHANGE_GROUP_SEC",
+    "group": "plc",
+    "label": "PLC 명령 없는 변화 묶음 시간",
+    "desc": "명령 없이 바뀐 코일·센서를 첫 변화부터 이 시간 동안 모아 경고 하나로 냅니다. 센서 변화를 앞에 적어 Water 꺼짐 같은 원인을 먼저 보입니다."
    },
    {
     "key": "BLACKBOX_SECONDS",
@@ -1032,6 +1056,18 @@
     "group": "rfpulse",
     "label": "RF Pulse 프레임 원문 기록",
     "desc": "RF Pulse 장비와 주고받은 통신 프레임 원문을 남길지 정합니다. 원문은 노트북의 파일에만 씁니다."
+   },
+   {
+    "key": "RFPULSE_OFF_RETRY_SEC",
+    "group": "rfpulse",
+    "label": "RF Pulse OFF 미확인 재시도 첫 간격",
+    "desc": "RF Pulse 출력 끄기를 확인하지 못했을 때 끄기를 다시 시도하기까지의 첫 간격입니다. 실패할 때마다 두 배로 늘어나 '끊김 기록 간격'까지 커지고, 꺼짐이 확인되거나 RF Pulse 를 다시 켜면 멈춥니다."
+   },
+   {
+    "key": "RFPULSE_OFF_DEADLINE_SEC",
+    "group": "rfpulse",
+    "label": "RF Pulse OFF 요청 마감",
+    "desc": "RF Pulse 끄기 요청이 이 시간 안에 시작되지 못하면 이번 시도는 실패로 보고, 켠 적이 있으면 다시 시도합니다."
    },
    {
     "key": "STOP_RFPULSE_OFF_TIMEOUT_SEC",
@@ -1709,7 +1745,7 @@
     "key": "STOP_FLOW_OFF_TIMEOUT_SEC",
     "group": "stop",
     "label": "STOP 유량 OFF 확인 한도(채널당)",
-    "desc": "STOP·ALL STOP 정지 순서의 가스 유량 정지 단계에서 유량 꺼짐 확인을 기다리는 한도입니다. 넘으면 기다리지 않고 다음 단계로 넘어갑니다."
+    "desc": "STOP·ALL STOP·공정 출력 끄기 순서의 가스 유량 정지 단계에서 유량 꺼짐 확인을 기다리는 한도입니다. 넘으면 기다리지 않고 다음 단계로 넘어갑니다."
    },
    {
     "key": "STOP_EXHAUST_WAIT_SEC",
@@ -1776,6 +1812,12 @@
     "group": "record",
     "label": "NAS 오늘 DB 사본 주기",
     "desc": "오늘 기록 DB 를 SQLite 백업으로 떠서 'NAS 사본 폴더'로 복사하는 주기입니다."
+   },
+   {
+    "key": "RECORDER_RECOVER_SEC",
+    "group": "record",
+    "label": "기록 복구 판정 시간",
+    "desc": "기록 쓰기 실패나 버림 뒤 이 시간 동안 새 문제 없이 다시 저장되면 복구 알림을 한 번 남깁니다. 실패 경고는 문제가 처음 생길 때 한 번만 남깁니다."
    }
   ],
   "commands": [
@@ -1847,11 +1889,9 @@
     "states": [
      "*"
     ],
-    "requires": [
-     "PLC_LINK_UP"
-    ],
+    "requires": [],
     "args": [],
-    "desc": "히터 레시피를 멈추고 RUN 을 0 으로 한다. 공정이 히터를 쓰는 중이면 공정도 중단한다(이상이 아닌 사용자 정지 USER_STOP)",
+    "desc": "히터 레시피를 멈추고 RUN 을 0 으로 한다. 공정이 히터를 쓰는 중이면 공정도 중단한다(이상이 아닌 사용자 정지 USER_STOP). PLC 가 끊겨 있어도 받고, RUN=0 은 PLC 가 돌아오면 쓴다(W-28 K)",
     "v1": "",
     "benchOk": false,
     "hmi": "always"
@@ -2324,11 +2364,9 @@
     "states": [
      "*"
     ],
-    "requires": [
-     "PLC_LINK_UP"
-    ],
+    "requires": [],
     "args": [],
-    "desc": "레시피가 없어도 안전하게 끝낸다(RUN=0·램프 복구·SV=PV, v1 main.py:1953)",
+    "desc": "레시피가 없어도 안전하게 끝낸다(RUN=0·램프 복구·SV=PV, v1 main.py:1953). PLC 가 끊겨 있어도 받고, RUN=0 은 PLC 가 돌아오면 쓴다(W-28 K)",
     "v1": "RECIPE_HEATER_STOP",
     "benchOk": false,
     "hmi": "operate"
@@ -3891,6 +3929,18 @@
     "help": "안전 등급이 높은 설정은 공정과 히터가 멈춘 뒤에 바꿀 수 있습니다."
    },
    {
+    "code": "STOP_NOT_STARTED",
+    "label": "정지 순서 시작 실패",
+    "category": "reject",
+    "help": "STOP 을 받았지만 정지 순서를 시작하지 못했습니다. ALL STOP 으로 끄세요."
+   },
+   {
+    "code": "STOP_SEQUENCE_STUCK",
+    "label": "멈춘 정지 순서를 공정 출력 끄기로 정리",
+    "category": "reject",
+    "help": "정지 중 표시만 남고 정지 순서가 돌지 않아 공정 출력을 껐습니다. 펌프·밸브는 그대로입니다."
+   },
+   {
     "code": "CLEANUP_RUNNING",
     "label": "남은 출력 정리 중",
     "category": "reject",
@@ -4263,6 +4313,12 @@
     "help": "프로그램이 닫혀 파워 출력을 껐습니다. 펌프·밸브는 그대로입니다."
    },
    {
+    "code": "PROGRAM_INTERNAL_ERROR",
+    "label": "프로그램 오류로 중단",
+    "category": "abort",
+    "help": "공정을 다루는 프로그램 처리에서 오류가 나 공정을 멈췄습니다. 로그 파일을 담당자에게 보내 주세요."
+   },
+   {
     "code": "FLOW_DEVIATION",
     "label": "가스 유량 이탈",
     "category": "info",
@@ -4387,6 +4443,12 @@
     "label": "RF Pulse 복구 뒤 출력 정리",
     "category": "info",
     "help": "RF Pulse 통신이 돌아와 출력을 다시 껐습니다."
+   },
+   {
+    "code": "IG_RECOVERED_SAFE",
+    "label": "Ion Gauge 복구 뒤 Filament 정리",
+    "category": "info",
+    "help": "Ion Gauge 통신이 돌아와, 끊김으로 중단한 공정이 켠 Filament 를 껐습니다."
    },
    {
     "code": "MV_INTERLOCK_BLIP",
@@ -4597,6 +4659,84 @@
     "label": "일시정지가 곧 한도",
     "category": "info",
     "help": "일시정지가 길어져 곧 정지 순서를 실행합니다."
+   },
+   {
+    "code": "INTERNAL_ERROR_RECOVERED",
+    "label": "프로그램 오류 뒤 다시 정상",
+    "category": "info",
+    "help": "오류가 나던 프로그램 처리가 다시 정상으로 돌았습니다."
+   },
+   {
+    "code": "INTERNAL_ERROR_REPEATED",
+    "label": "같은 처리 오류 반복으로 공정 출력 끄기",
+    "category": "info",
+    "help": "같은 프로그램 처리가 이어서 오류를 내 공정 출력을 껐습니다(펌프·밸브는 그대로). 로그 파일을 담당자에게 보내 주세요."
+   },
+   {
+    "code": "TICK_STALLED",
+    "label": "1초 처리 멈춤",
+    "category": "info",
+    "help": "1초 처리가 멈춰 켜진 공정 출력을 껐습니다(펌프·밸브는 그대로, 켜진 출력이 없으면 알림만). 프로그램을 다시 시작하세요."
+   },
+   {
+    "code": "THREAD_DIED",
+    "label": "프로그램 처리 하나가 오류로 멈춤",
+    "category": "info",
+    "help": "프로그램 처리 하나가 오류로 끝났습니다. 로그 파일을 담당자에게 보내 주세요."
+   },
+   {
+    "code": "RECORDER_FAILED",
+    "label": "기록 저장 실패",
+    "category": "info",
+    "help": "노트북 기록 파일에 저장하지 못하고 있습니다. 제어는 그대로이며, 노트북 저장 공간과 기록 폴더를 확인하세요."
+   },
+   {
+    "code": "RECORDER_RECOVERED",
+    "label": "기록 저장 복구",
+    "category": "info",
+    "help": "노트북 기록 파일에 다시 저장합니다. 실패한 동안의 기록은 빠져 있습니다."
+   },
+   {
+    "code": "RECIPE_RECHECK_FAILED",
+    "label": "설정이 바뀌어 레시피를 시작할 수 없음",
+    "category": "info",
+    "help": "설정이 바뀌어 적재한 레시피가 지금 설정에 맞지 않습니다. 레시피나 설정을 고친 뒤 시작하세요."
+   },
+   {
+    "code": "LOCK_BUSY",
+    "label": "정지 단계가 기다리다 넘어감",
+    "category": "info",
+    "help": "정지 단계 하나가 프로그램 처리를 기다리다 넘어갔습니다. 다음 단계는 그대로 실행했습니다."
+   },
+   {
+    "code": "RULE_ACTION_FAILED",
+    "label": "안전 규칙 조치 실패로 공정 출력 끄기",
+    "category": "info",
+    "help": "안전 규칙의 중단 조치가 오류로 실패해 공정 출력을 껐습니다(펌프·밸브는 그대로). 로그 파일을 담당자에게 보내 주세요."
+   },
+   {
+    "code": "AUTO_OUTPUT_OFF",
+    "label": "공정 출력 끄기",
+    "category": "info",
+    "help": "프로그램이 스스로 파워·가스·셔터·히터·Filament 를 껐습니다. 펌프·밸브·Vent·Door 는 그대로입니다."
+   },
+   {
+    "code": "PLC_UNCOMMANDED_CHANGE",
+    "label": "PLC 명령 없이 바뀜",
+    "category": "info",
+    "help": "프로그램이 쓰지 않았는데 PLC 코일이 바뀌었습니다. Water·Air 같은 설비 상태와 래더를 확인하세요."
+   },
+   {
+    "code": "PLC_COMMANDED_CHANGE",
+    "label": "PLC 명령으로 바뀜",
+    "category": "info",
+    "help": "노트북·웹 명령이나 공정·안전 순서·히터 제어가 PLC 코일을 바꿨습니다(기록용)."
+   },
+   {
+    "code": "PLC_INPUT_CHANGE",
+    "label": "PLC 센서 바뀜",
+    "category": "info",
+    "help": "PLC 센서 입력이 바뀌었습니다(기록용)."
    },
    {
     "code": "MANUAL_BLOCK",
@@ -7016,7 +7156,7 @@
      "args": {},
      "timeoutParam": null,
      "must": true,
-     "when": "이번 행에서 DC 를 켰으면",
+     "when": "행이 DC 를 쓰거나 DC 가 켜졌을 수 있으면",
      "desc": "DC 끄기(확인형)를 보내고 다음 단계로 간다",
      "nowait": true,
      "label": "DC 끄기"
@@ -7027,7 +7167,7 @@
      "args": {},
      "timeoutParam": null,
      "must": true,
-     "when": "이번 행에서 RF Pulse 를 켰으면",
+     "when": "행이 RF Pulse 를 쓰거나 RF Pulse 가 켜졌을 수 있으면",
      "desc": "RF Pulse 끄기를 보내고 다음 단계로 간다(램프다운 없음)",
      "nowait": true,
      "label": "RF Pulse 끄기"
@@ -7247,6 +7387,141 @@
      "label": "DC 꺼짐 확인"
     }
    ]
+  },
+  "outputOffSequence": {
+   "fixed": true,
+   "steps": [
+    {
+     "no": 1,
+     "act": "HEATER_RECIPE_ABORT",
+     "args": {
+      "reason": "AUTO_OUTPUT_OFF"
+     },
+     "timeoutParam": null,
+     "must": true,
+     "when": "히터 레시피 실행 중",
+     "desc": "히터 레시피 중단",
+     "nowait": false,
+     "label": "히터 레시피 중단"
+    },
+    {
+     "no": 2,
+     "act": "PROCESS_ABORT",
+     "args": {
+      "reason": "AUTO_OUTPUT_OFF"
+     },
+     "timeoutParam": null,
+     "must": true,
+     "when": "공정 진행 중",
+     "desc": "출력을 끄기 전에 공정을 중단 상태(STOPPING)로 표시한다",
+     "nowait": false,
+     "label": "공정 중단"
+    },
+    {
+     "no": 3,
+     "act": "HEATER_FORCE_OFF",
+     "args": {},
+     "timeoutParam": null,
+     "must": true,
+     "when": "",
+     "desc": "히터 RUN=0(링크가 없으면 보류했다가 통신이 되면 쓴다)",
+     "nowait": false,
+     "label": "히터 끄기"
+    },
+    {
+     "no": 4,
+     "act": "DC_SAFE_OFF",
+     "args": {},
+     "timeoutParam": null,
+     "must": true,
+     "when": "",
+     "desc": "DC 끄기(확인형)를 보내고 다음 단계로 간다",
+     "nowait": true,
+     "label": "DC 끄기"
+    },
+    {
+     "no": 5,
+     "act": "RFP_SAFE_OFF",
+     "args": {},
+     "timeoutParam": null,
+     "must": true,
+     "when": "",
+     "desc": "RF Pulse 끄기(확인형, 확인 못 하면 W-28 재시도)를 보내고 다음 단계로 간다",
+     "nowait": true,
+     "label": "RF Pulse 끄기"
+    },
+    {
+     "no": 6,
+     "act": "RF_SAFE_OFF",
+     "args": {},
+     "timeoutParam": null,
+     "must": true,
+     "when": "",
+     "desc": "RF DAC D00040=0·M00200 OFF(램프다운 없음)",
+     "nowait": false,
+     "label": "RF 출력 끄기"
+    },
+    {
+     "no": 7,
+     "act": "SHUTTERS_CLOSE",
+     "args": {
+      "which": "ms,s1,s2"
+     },
+     "timeoutParam": null,
+     "must": true,
+     "when": "",
+     "desc": "Main·Gun 셔터 닫기",
+     "nowait": false,
+     "label": "셔터 닫기"
+    },
+    {
+     "no": 8,
+     "act": "GAS_VALVES_CLOSE",
+     "args": {},
+     "timeoutParam": null,
+     "must": true,
+     "when": "",
+     "desc": "Ar·O2 차단밸브 닫기",
+     "nowait": false,
+     "label": "Ar·O₂ 밸브 닫기"
+    },
+    {
+     "no": 9,
+     "act": "GAS_FLOW_OFF",
+     "args": {},
+     "timeoutParam": "STOP_FLOW_OFF_TIMEOUT_SEC",
+     "must": true,
+     "when": "",
+     "desc": "MFC 유량 OFF(셔터·밸브 닫기 뒤에 두어 MFC 가 무응답이어도 PLC 쪽 닫기가 늦지 않게)",
+     "nowait": false,
+     "label": "가스 유량 끄기"
+    },
+    {
+     "no": 10,
+     "act": "IG_FILAMENT_OFF",
+     "args": {},
+     "timeoutParam": null,
+     "must": true,
+     "when": "",
+     "desc": "Ion Gauge Filament OFF",
+     "nowait": false,
+     "label": "Ion Gauge 끄기"
+    },
+    {
+     "no": 11,
+     "act": "AWAIT",
+     "args": {
+      "no": 4
+     },
+     "timeoutParam": null,
+     "must": true,
+     "when": "",
+     "desc": "DC OFF 결과",
+     "nowait": false,
+     "label": "DC 꺼짐 확인"
+    }
+   ],
+   "keeps": "Rotary·Turbo·RV·FV·MV·Vent·Door·Ionizer·부저는 건드리지 않는다"
   },
   "states": [
    {
@@ -8202,6 +8477,90 @@
     "desc": "윈도우 전원 설정을 읽지 못했습니다. 설정은 바꾸지 않았습니다."
    },
    {
+    "source": "app",
+    "kind": "internal_error",
+    "label": "프로그램 오류",
+    "level": "main",
+    "desc": "프로그램 처리 하나에서 오류가 났습니다. 다른 처리는 계속하며, 공정·히터에 쓰는 처리면 공정을 멈추고 히터를 끕니다."
+   },
+   {
+    "source": "app",
+    "kind": "internal_recovered",
+    "label": "프로그램 오류 뒤 정상",
+    "level": "main",
+    "desc": "오류가 나던 프로그램 처리가 다시 정상으로 돌았습니다."
+   },
+   {
+    "source": "app",
+    "kind": "internal_error_repeated",
+    "label": "같은 처리 오류 반복",
+    "level": "main",
+    "desc": "같은 처리가 이어서 오류를 내 켜진 공정 출력을 껐습니다. 펌프·밸브는 그대로입니다."
+   },
+   {
+    "source": "app",
+    "kind": "tick_stalled",
+    "label": "1초 처리 멈춤",
+    "level": "main",
+    "desc": "1초 처리가 멈춰 안전 확인을 할 수 없어 켜진 공정 출력을 껐습니다. 펌프·밸브는 그대로이니 프로그램을 다시 시작하세요."
+   },
+   {
+    "source": "app",
+    "kind": "thread_died",
+    "label": "프로그램 처리 멈춤",
+    "level": "main",
+    "desc": "프로그램 처리 하나가 오류로 끝났습니다. 1초 처리나 정지 순서이고 공정 출력이 켜져 있었으면 그 출력을 껐습니다."
+   },
+   {
+    "source": "safety",
+    "kind": "output_off",
+    "label": "공정 출력 끄기",
+    "level": "main",
+    "desc": "프로그램이 스스로 파워·가스·셔터·히터·Filament 를 껐습니다. 펌프·밸브·Vent·Door 는 그대로입니다."
+   },
+   {
+    "source": "plc",
+    "kind": "uncommanded_change",
+    "label": "PLC 명령 없이 바뀜",
+    "level": "main",
+    "desc": "프로그램이 쓰지 않았는데 PLC 코일이 바뀌었거나 Water·Air 입력이 꺼졌습니다. 설비 상태와 PLC 래더 동작을 확인하세요."
+   },
+   {
+    "source": "plc",
+    "kind": "commanded_change",
+    "label": "PLC 명령으로 바뀜",
+    "level": "detail",
+    "desc": "노트북·웹 명령이나 공정·안전 순서·히터 제어가 PLC 코일을 바꿨습니다. 누가 바꿨는지 함께 남깁니다."
+   },
+   {
+    "source": "plc",
+    "kind": "input_change",
+    "label": "PLC 센서 바뀜",
+    "level": "detail",
+    "desc": "PLC 센서 입력이 바뀌었습니다(기록용)."
+   },
+   {
+    "source": "plc",
+    "kind": "change_track_error",
+    "label": "PLC 변화 비교 오류",
+    "level": "detail",
+    "desc": "PLC 값 변화를 비교하다 오류가 났습니다. 제어는 그대로입니다."
+   },
+   {
+    "source": "app",
+    "kind": "recorder_failed",
+    "label": "기록 저장 실패",
+    "level": "main",
+    "desc": "노트북 기록 파일에 저장하지 못하고 있습니다. 제어는 그대로이며, 노트북 저장 공간과 기록 폴더를 확인하세요."
+   },
+   {
+    "source": "app",
+    "kind": "recorder_recovered",
+    "label": "기록 저장 복구",
+    "level": "main",
+    "desc": "노트북 기록 파일에 다시 저장합니다. 실패한 동안의 기록은 빠져 있습니다."
+   },
+   {
     "source": "process",
     "kind": "targets",
     "label": "장착 타겟 채움",
@@ -8360,7 +8719,21 @@
     "kind": "off_unconfirmed",
     "label": "꺼짐 미확인",
     "level": "main",
-    "desc": "RF Pulse 꺼짐을 확인하지 못했습니다. 장비 앞면을 확인하세요."
+    "desc": "RF Pulse 꺼짐을 확인하지 못해 통신되면 다시 끕니다. 이어지면 장비 앞면을 확인하세요."
+   },
+   {
+    "source": "rfp",
+    "kind": "off_unverified",
+    "label": "꺼짐 확인 생략",
+    "level": "detail",
+    "desc": "이번 실행에서 RF Pulse 를 켠 적이 없어 꺼짐 확인을 생략했습니다."
+   },
+   {
+    "source": "rfp",
+    "kind": "off_retry_stop",
+    "label": "꺼짐 재시도 멈춤",
+    "level": "detail",
+    "desc": "RF Pulse 를 다시 켜서 꺼짐 재시도를 멈췄습니다."
    },
    {
     "source": "ig",
@@ -11168,13 +11541,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "b4f2eff8daba486d93ea7911348510b5",
+      "instance": "792ccb811ef34aa890ab5dec7ec6a3e3",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -11454,7 +11827,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0xFA5A",
+      "message": "D00060=0xCFA9",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -11573,6 +11946,30 @@
        "seq": null
       }
      }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "RF DAC 출력 허용 꺼짐 (안전 순서)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "rf_dac_enable",
+          "label": "RF DAC 출력 허용",
+          "on": false,
+          "kind": "coil",
+          "by": "safety"
+         }
+        ]
+       }
+      }
+     }
     }
    ]
   },
@@ -11584,13 +11981,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "4dc19556b45b40c9a705d98fb9f621a3",
+      "instance": "471006c080e84e3eabc2c95512170434",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -11870,7 +12267,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0xDAAD",
+      "message": "D00060=0x958D",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -11979,7 +12376,7 @@
     {
      "type": "run_start",
      "data": {
-      "runId": "b66ff62e5b71",
+      "runId": "2f80b651e6cd",
       "recipeName": null,
       "by": "web",
       "name": "Ti 증착",
@@ -12492,7 +12889,7 @@
         "index": 1,
         "total": 12,
         "t": 1760000005.3425,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -12582,7 +12979,7 @@
         "total": 12,
         "elapsed_s": 3.0,
         "t": 1760000008.3425,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -12611,7 +13008,7 @@
         "index": 2,
         "total": 12,
         "t": 1760000008.3425,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -12717,7 +13114,7 @@
         "total": 12,
         "elapsed_s": 7.0,
         "t": 1760000015.3425,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -12749,7 +13146,7 @@
         "index": 3,
         "total": 12,
         "t": 1760000015.3425,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -12811,6 +13208,30 @@
        "source": "process",
        "kind": "step",
        "data": null
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Ar 밸브 켜짐 (공정)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ar_valve",
+          "label": "Ar 밸브",
+          "on": true,
+          "kind": "coil",
+          "by": "process"
+         }
+        ]
+       }
       }
      }
     },
@@ -12900,7 +13321,7 @@
         "total": 12,
         "elapsed_s": 7.0,
         "t": 1760000022.3425,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -12936,7 +13357,7 @@
         "index": 4,
         "total": 12,
         "t": 1760000022.3425,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13021,7 +13442,7 @@
         "total": 12,
         "elapsed_s": 1.0,
         "t": 1760000023.3414583,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13050,7 +13471,7 @@
         "index": 5,
         "total": 12,
         "t": 1760000023.3414583,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13096,7 +13517,7 @@
         "total": 12,
         "elapsed_s": 6.0,
         "t": 1760000029.3404167,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13127,7 +13548,7 @@
         "index": 6,
         "total": 12,
         "t": 1760000029.3404167,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13168,6 +13589,30 @@
      "type": "event",
      "data": {
       "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Gun1 셔터 켜짐 (공정)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "s1",
+          "label": "Gun1 셔터",
+          "on": true,
+          "kind": "coil",
+          "by": "process"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
       "code": "BLOCK",
       "ruleId": null,
       "message": "6 shutter → ok",
@@ -13193,7 +13638,7 @@
         "total": 12,
         "elapsed_s": 1.0,
         "t": 1760000030.3404167,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13227,7 +13672,7 @@
         "index": 7,
         "total": 12,
         "t": 1760000030.3404167,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13342,7 +13787,7 @@
         "total": 12,
         "elapsed_s": 18.0,
         "t": 1760000048.3404167,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13378,7 +13823,7 @@
         "index": 8,
         "total": 12,
         "t": 1760000048.3404167,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13519,7 +13964,7 @@
         "total": 12,
         "elapsed_s": 21.0,
         "t": 1760000069.3414583,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13555,7 +14000,7 @@
         "index": 9,
         "total": 12,
         "t": 1760000069.3414583,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13696,7 +14141,7 @@
         "total": 12,
         "elapsed_s": 24.0,
         "t": 1760000093.3414583,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13727,7 +14172,7 @@
         "index": 10,
         "total": 12,
         "t": 1760000093.3414583,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13793,7 +14238,7 @@
         "total": 12,
         "elapsed_s": 6.0,
         "t": 1760000099.3414583,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13823,7 +14268,7 @@
         "index": 11,
         "total": 12,
         "t": 1760000099.3414583,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13856,6 +14301,30 @@
         "from": "SHUTTER_DELAY",
         "to": "MAIN",
         "t": 99.34145833333335
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Main 셔터 켜짐 (공정)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ms",
+          "label": "Main 셔터",
+          "on": true,
+          "kind": "coil",
+          "by": "process"
+         }
+        ]
        }
       }
      }
@@ -13902,7 +14371,7 @@
         "total": 12,
         "elapsed_s": 13.0,
         "t": 1760000112.3414583,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -13930,7 +14399,7 @@
         "index": 12,
         "total": 12,
         "t": 1760000112.3414583,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -14076,6 +14545,30 @@
        "source": "safety",
        "kind": "step",
        "seq": "row_end"
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Main 셔터 꺼짐 (안전 순서)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ms",
+          "label": "Main 셔터",
+          "on": false,
+          "kind": "coil",
+          "by": "safety"
+         }
+        ]
+       }
       }
      }
     },
@@ -14231,7 +14724,7 @@
         "total": 12,
         "elapsed_s": 5.5,
         "t": 1760000117.8260555,
-        "run_id": "b66ff62e5b71"
+        "run_id": "2f80b651e6cd"
        }
       }
      }
@@ -14239,7 +14732,7 @@
     {
      "type": "run_end",
      "data": {
-      "runId": "b66ff62e5b71",
+      "runId": "2f80b651e6cd",
       "result": "done",
       "reasonCode": null,
       "summary": {
@@ -14395,6 +14888,37 @@
      "type": "event",
      "data": {
       "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Ar 밸브·Gun1 셔터 꺼짐 (안전 순서)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ar_valve",
+          "label": "Ar 밸브",
+          "on": false,
+          "kind": "coil",
+          "by": "safety"
+         },
+         {
+          "name": "s1",
+          "label": "Gun1 셔터",
+          "on": false,
+          "kind": "coil",
+          "by": "safety"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
       "code": "STATE",
       "ruleId": null,
       "message": "DONE→IDLE",
@@ -14433,13 +14957,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "f1a779db990140ca88ab637ae19bd351",
+      "instance": "ee70154df4054f54b2334c7bbeca44b2",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -14719,7 +15243,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0x5802",
+      "message": "D00060=0xF33E",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -14828,7 +15352,7 @@
     {
      "type": "run_start",
      "data": {
-      "runId": "c887cef968a8",
+      "runId": "89b061337f89",
       "recipeName": null,
       "by": "web",
       "name": "Ti 증착",
@@ -15341,7 +15865,7 @@
         "index": 1,
         "total": 12,
         "t": 1760000005.3425,
-        "run_id": "c887cef968a8"
+        "run_id": "89b061337f89"
        }
       }
      }
@@ -15431,7 +15955,7 @@
         "total": 12,
         "elapsed_s": 3.0,
         "t": 1760000008.3425,
-        "run_id": "c887cef968a8"
+        "run_id": "89b061337f89"
        }
       }
      }
@@ -15460,7 +15984,7 @@
         "index": 2,
         "total": 12,
         "t": 1760000008.3425,
-        "run_id": "c887cef968a8"
+        "run_id": "89b061337f89"
        }
       }
      }
@@ -15566,7 +16090,7 @@
         "total": 12,
         "elapsed_s": 7.0,
         "t": 1760000015.3425,
-        "run_id": "c887cef968a8"
+        "run_id": "89b061337f89"
        }
       }
      }
@@ -15598,7 +16122,7 @@
         "index": 3,
         "total": 12,
         "t": 1760000015.3425,
-        "run_id": "c887cef968a8"
+        "run_id": "89b061337f89"
        }
       }
      }
@@ -15660,6 +16184,30 @@
        "source": "process",
        "kind": "step",
        "data": null
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Ar 밸브 켜짐 (공정)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ar_valve",
+          "label": "Ar 밸브",
+          "on": true,
+          "kind": "coil",
+          "by": "process"
+         }
+        ]
+       }
       }
      }
     },
@@ -15749,7 +16297,7 @@
         "total": 12,
         "elapsed_s": 7.0,
         "t": 1760000022.3425,
-        "run_id": "c887cef968a8"
+        "run_id": "89b061337f89"
        }
       }
      }
@@ -15785,7 +16333,7 @@
         "index": 4,
         "total": 12,
         "t": 1760000022.3425,
-        "run_id": "c887cef968a8"
+        "run_id": "89b061337f89"
        }
       }
      }
@@ -15870,7 +16418,7 @@
         "total": 12,
         "elapsed_s": 1.0,
         "t": 1760000023.3414583,
-        "run_id": "c887cef968a8"
+        "run_id": "89b061337f89"
        }
       }
      }
@@ -15899,7 +16447,7 @@
         "index": 5,
         "total": 12,
         "t": 1760000023.3414583,
-        "run_id": "c887cef968a8"
+        "run_id": "89b061337f89"
        }
       }
      }
@@ -16010,7 +16558,7 @@
       "level": "info",
       "code": "DC_SAFE_OFF",
       "ruleId": null,
-      "message": "4. 조건 아님 — 건너뜀",
+      "message": "4. DC 끄기(확인형)를 보내고 다음 단계로 간다 → sent",
       "context": {
        "source": "safety",
        "kind": "step",
@@ -16106,6 +16654,20 @@
      "type": "event",
      "data": {
       "level": "info",
+      "code": "OFF_CONFIRMED",
+      "ruleId": null,
+      "message": "OUTP?=0 (1회째, OFF)",
+      "context": {
+       "source": "dc",
+       "kind": "off_confirmed",
+       "data": null
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
       "code": "VERIFY_OK",
       "ruleId": null,
       "message": "valve_O: R6=V+100.0 (1회째)",
@@ -16164,7 +16726,7 @@
       "level": "info",
       "code": "AWAIT",
       "ruleId": null,
-      "message": "13. 4단계를 보내지 않음 — 건너뜀",
+      "message": "13. DC OFF 결과(기록) → ok",
       "context": {
        "source": "safety",
        "kind": "step",
@@ -16178,7 +16740,7 @@
       "level": "info",
       "code": "SEQ_DONE",
       "ruleId": null,
-      "message": "1:not_needed, 2:ok, 3:not_needed, 4:not_needed, 5:not_needed, 6:not_needed, 7:ok, 8:not_needed, 9:ok, 10:ok, 11:ok, 12:ok, 13:not_needed",
+      "message": "1:not_needed, 2:ok, 3:not_needed, 4:sent, 5:not_needed, 6:not_needed, 7:ok, 8:not_needed, 9:ok, 10:ok, 11:ok, 12:ok, 13:ok",
       "context": {
        "source": "safety",
        "kind": "seq_done",
@@ -16213,7 +16775,7 @@
         "total": 12,
         "elapsed_s": 9.3,
         "t": 1760000032.6760557,
-        "run_id": "c887cef968a8"
+        "run_id": "89b061337f89"
        }
       }
      }
@@ -16221,7 +16783,7 @@
     {
      "type": "run_end",
      "data": {
-      "runId": "c887cef968a8",
+      "runId": "89b061337f89",
       "result": "aborted",
       "reasonCode": "USER_STOP",
       "summary": {
@@ -16307,6 +16869,30 @@
      "type": "event",
      "data": {
       "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Ar 밸브 꺼짐 (안전 순서)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ar_valve",
+          "label": "Ar 밸브",
+          "on": false,
+          "kind": "coil",
+          "by": "safety"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
       "code": "STATE",
       "ruleId": null,
       "message": "ABORTED→IDLE",
@@ -16345,13 +16931,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "9a406aef7e8b4670a9eb24ca9f7a6e25",
+      "instance": "2b8a7a4546f14bf0be0a1c88ed07c913",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -16563,7 +17149,7 @@
       "ruleId": null,
       "message": "",
       "context": {
-       "source": "mfc",
+       "source": "dc",
        "kind": "connected",
        "data": null
       }
@@ -16577,7 +17163,7 @@
       "ruleId": null,
       "message": "",
       "context": {
-       "source": "dc",
+       "source": "mfc",
        "kind": "connected",
        "data": null
       }
@@ -16631,7 +17217,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0x3AA4",
+      "message": "D00060=0xAA65",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -16740,7 +17326,7 @@
     {
      "type": "run_start",
      "data": {
-      "runId": "a85e04ec6c58",
+      "runId": "9bcb8e236ee2",
       "recipeName": null,
       "by": "web",
       "name": "Ti 증착",
@@ -17253,7 +17839,7 @@
         "index": 1,
         "total": 12,
         "t": 1760000005.3425,
-        "run_id": "a85e04ec6c58"
+        "run_id": "9bcb8e236ee2"
        }
       }
      }
@@ -17343,7 +17929,7 @@
         "total": 12,
         "elapsed_s": 3.0,
         "t": 1760000008.3425,
-        "run_id": "a85e04ec6c58"
+        "run_id": "9bcb8e236ee2"
        }
       }
      }
@@ -17372,7 +17958,7 @@
         "index": 2,
         "total": 12,
         "t": 1760000008.3425,
-        "run_id": "a85e04ec6c58"
+        "run_id": "9bcb8e236ee2"
        }
       }
      }
@@ -17478,7 +18064,7 @@
         "total": 12,
         "elapsed_s": 7.0,
         "t": 1760000015.3425,
-        "run_id": "a85e04ec6c58"
+        "run_id": "9bcb8e236ee2"
        }
       }
      }
@@ -17510,7 +18096,7 @@
         "index": 3,
         "total": 12,
         "t": 1760000015.3425,
-        "run_id": "a85e04ec6c58"
+        "run_id": "9bcb8e236ee2"
        }
       }
      }
@@ -17572,6 +18158,30 @@
        "source": "process",
        "kind": "step",
        "data": null
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Ar 밸브 켜짐 (공정)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ar_valve",
+          "label": "Ar 밸브",
+          "on": true,
+          "kind": "coil",
+          "by": "process"
+         }
+        ]
+       }
       }
      }
     },
@@ -17661,7 +18271,7 @@
         "total": 12,
         "elapsed_s": 7.0,
         "t": 1760000022.3425,
-        "run_id": "a85e04ec6c58"
+        "run_id": "9bcb8e236ee2"
        }
       }
      }
@@ -17697,7 +18307,7 @@
         "index": 4,
         "total": 12,
         "t": 1760000022.3425,
-        "run_id": "a85e04ec6c58"
+        "run_id": "9bcb8e236ee2"
        }
       }
      }
@@ -17782,7 +18392,7 @@
         "total": 12,
         "elapsed_s": 1.0,
         "t": 1760000023.3414583,
-        "run_id": "a85e04ec6c58"
+        "run_id": "9bcb8e236ee2"
        }
       }
      }
@@ -17811,7 +18421,7 @@
         "index": 5,
         "total": 12,
         "t": 1760000023.3414583,
-        "run_id": "a85e04ec6c58"
+        "run_id": "9bcb8e236ee2"
        }
       }
      }
@@ -17938,7 +18548,7 @@
       "level": "info",
       "code": "DC_SAFE_OFF",
       "ruleId": null,
-      "message": "4. 조건 아님 — 건너뜀",
+      "message": "4. DC 끄기(확인형)를 보내고 다음 단계로 간다 → sent",
       "context": {
        "source": "safety",
        "kind": "step",
@@ -18034,6 +18644,44 @@
      "type": "event",
      "data": {
       "level": "info",
+      "code": "OFF_CONFIRMED",
+      "ruleId": null,
+      "message": "OUTP?=0 (1회째, OFF)",
+      "context": {
+       "source": "dc",
+       "kind": "off_confirmed",
+       "data": null
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_INPUT_CHANGE",
+      "ruleId": null,
+      "message": "MV 인터락 꺼짐",
+      "context": {
+       "source": "plc",
+       "kind": "input_change",
+       "data": {
+        "changes": [
+         {
+          "name": "mv_interlock",
+          "label": "MV 인터락",
+          "on": false,
+          "kind": "ladder"
+         }
+        ],
+        "window_s": 2.0
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
       "code": "VERIFY_OK",
       "ruleId": null,
       "message": "valve_O: R6=V+100.0 (1회째)",
@@ -18092,7 +18740,7 @@
       "level": "info",
       "code": "AWAIT",
       "ruleId": null,
-      "message": "13. 4단계를 보내지 않음 — 건너뜀",
+      "message": "13. DC OFF 결과(기록) → ok",
       "context": {
        "source": "safety",
        "kind": "step",
@@ -18106,7 +18754,7 @@
       "level": "info",
       "code": "SEQ_DONE",
       "ruleId": null,
-      "message": "1:not_needed, 2:ok, 3:not_needed, 4:not_needed, 5:not_needed, 6:not_needed, 7:ok, 8:not_needed, 9:ok, 10:ok, 11:ok, 12:ok, 13:not_needed",
+      "message": "1:not_needed, 2:ok, 3:not_needed, 4:sent, 5:not_needed, 6:not_needed, 7:ok, 8:not_needed, 9:ok, 10:ok, 11:ok, 12:ok, 13:ok",
       "context": {
        "source": "safety",
        "kind": "seq_done",
@@ -18141,7 +18789,7 @@
         "total": 12,
         "elapsed_s": 10.3,
         "t": 1760000033.6760557,
-        "run_id": "a85e04ec6c58"
+        "run_id": "9bcb8e236ee2"
        }
       }
      }
@@ -18149,7 +18797,7 @@
     {
      "type": "run_end",
      "data": {
-      "runId": "a85e04ec6c58",
+      "runId": "9bcb8e236ee2",
       "result": "error",
       "reasonCode": "MV_INTERLOCK_LOST",
       "summary": {
@@ -18235,6 +18883,30 @@
      "type": "event",
      "data": {
       "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Ar 밸브 꺼짐 (안전 순서)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ar_valve",
+          "label": "Ar 밸브",
+          "on": false,
+          "kind": "coil",
+          "by": "safety"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
       "code": "STATE",
       "ruleId": null,
       "message": "ABORTED→IDLE",
@@ -18273,13 +18945,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "9618b9e6febb4a8f93c9ce413cca9fc2",
+      "instance": "1cfc7c01c5a44d9ca07e713024cab4ce",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -18559,7 +19231,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0x9F37",
+      "message": "D00060=0x56B8",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -18687,13 +19359,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "a793fb65c4e045e79115d43892034284",
+      "instance": "00e3bc7c1dba437fad1b14a779de549a",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -18973,7 +19645,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0x9D18",
+      "message": "D00060=0xFBCA",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -19082,7 +19754,7 @@
     {
      "type": "run_start",
      "data": {
-      "runId": "4e4ffa3c1798",
+      "runId": "dbb739165154",
       "recipeName": null,
       "by": "web",
       "name": "수동 조작",
@@ -19255,7 +19927,7 @@
         "index": 1,
         "total": 1,
         "t": 1760000005.3425,
-        "run_id": "4e4ffa3c1798"
+        "run_id": "dbb739165154"
        }
       }
      }
@@ -19299,6 +19971,30 @@
        "source": "process",
        "kind": "step",
        "data": null
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Ar 밸브 켜짐 (공정)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ar_valve",
+          "label": "Ar 밸브",
+          "on": true,
+          "kind": "coil",
+          "by": "process"
+         }
+        ]
+       }
       }
      }
     },
@@ -19388,7 +20084,7 @@
         "total": 1,
         "elapsed_s": 14.0,
         "t": 1760000019.3425,
-        "run_id": "4e4ffa3c1798"
+        "run_id": "dbb739165154"
        }
       }
      }
@@ -19418,7 +20114,7 @@
         },
         "result": "done",
         "reason": null,
-        "run_id": "4e4ffa3c1798",
+        "run_id": "dbb739165154",
         "t": 1760000019.3425,
         "level": "info"
        }
@@ -19496,7 +20192,7 @@
         "index": 2,
         "total": 2,
         "t": 1760000020.0,
-        "run_id": "4e4ffa3c1798"
+        "run_id": "dbb739165154"
        }
       }
      }
@@ -19549,6 +20245,30 @@
      "type": "event",
      "data": {
       "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Gun1 셔터 켜짐 (공정)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "s1",
+          "label": "Gun1 셔터",
+          "on": true,
+          "kind": "coil",
+          "by": "process"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
       "code": "BLOCK",
       "ruleId": null,
       "message": "2 shutter → ok",
@@ -19574,7 +20294,7 @@
         "total": 2,
         "elapsed_s": 1.3,
         "t": 1760000021.3425,
-        "run_id": "4e4ffa3c1798"
+        "run_id": "dbb739165154"
        }
       }
      }
@@ -19603,7 +20323,7 @@
         },
         "result": "done",
         "reason": null,
-        "run_id": "4e4ffa3c1798",
+        "run_id": "dbb739165154",
         "t": 1760000021.3425,
         "level": "info"
        }
@@ -19641,7 +20361,7 @@
        "data": {
         "by": "local",
         "source": "local",
-        "run_id": "4e4ffa3c1798",
+        "run_id": "dbb739165154",
         "t": 1760000022.0,
         "level": "info"
        }
@@ -19919,7 +20639,7 @@
     {
      "type": "run_end",
      "data": {
-      "runId": "4e4ffa3c1798",
+      "runId": "dbb739165154",
       "result": "done",
       "reasonCode": "MANUAL_END",
       "summary": {
@@ -19970,6 +20690,37 @@
         "from": "STOPPING",
         "to": "DONE",
         "t": 27.676055555555546
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Ar 밸브·Gun1 셔터 꺼짐 (안전 순서)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ar_valve",
+          "label": "Ar 밸브",
+          "on": false,
+          "kind": "coil",
+          "by": "safety"
+         },
+         {
+          "name": "s1",
+          "label": "Gun1 셔터",
+          "on": false,
+          "kind": "coil",
+          "by": "safety"
+         }
+        ]
        }
       }
      }
@@ -20030,13 +20781,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "47550ecfbe594d4b98c10b010a9e572d",
+      "instance": "8f691f67bee049f884a7c014f8a90a30",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -20262,7 +21013,7 @@
       "ruleId": null,
       "message": "",
       "context": {
-       "source": "dc",
+       "source": "ig",
        "kind": "connected",
        "data": null
       }
@@ -20276,7 +21027,7 @@
       "ruleId": null,
       "message": "",
       "context": {
-       "source": "ig",
+       "source": "dc",
        "kind": "connected",
        "data": null
       }
@@ -20316,7 +21067,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0xF076",
+      "message": "D00060=0xB4E6",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -20526,13 +21277,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "28a9423d29a8492297fb627b95ba8222",
+      "instance": "c90dc1895c92483bb5dffe8f5a1feac0",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -20812,7 +21563,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0x7D74",
+      "message": "D00060=0xB5DF",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -20931,6 +21682,30 @@
      }
     },
     {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "RV 켜짐 (웹)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "rv",
+          "label": "RV",
+          "on": true,
+          "kind": "coil",
+          "by": "web"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
      "type": "cmd_result",
      "data": {
       "cmdId": null,
@@ -20940,6 +21715,30 @@
       "source": "web",
       "by": "web",
       "detail": ""
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "RV 꺼짐 (웹)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "rv",
+          "label": "RV",
+          "on": false,
+          "kind": "coil",
+          "by": "web"
+         }
+        ]
+       }
+      }
      }
     },
     {
@@ -20953,6 +21752,44 @@
       "by": "local",
       "detail": ""
      }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Ionizer·Ionizer 구동·Ionizer 점등 켜짐 (노트북)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ion_remote_on",
+          "label": "Ionizer",
+          "on": true,
+          "kind": "coil",
+          "by": "hmi"
+         },
+         {
+          "name": "ion_run",
+          "label": "Ionizer 구동",
+          "on": true,
+          "kind": "sensor",
+          "by": "hmi"
+         },
+         {
+          "name": "ion_lamp",
+          "label": "Ionizer 점등",
+          "on": true,
+          "kind": "sensor",
+          "by": "hmi"
+         }
+        ]
+       }
+      }
+     }
     }
    ]
   },
@@ -20964,13 +21801,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "c3b7dd4676cd4c7faae7149af1f0f4fa",
+      "instance": "e563ddfc356f4c3b8155b18841429ad6",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -21250,7 +22087,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0xF38E",
+      "message": "D00060=0x7ACE",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -21386,6 +22223,30 @@
      "type": "event",
      "data": {
       "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "히터 RUN 켜짐 (히터 엔진)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "heater_run",
+          "label": "히터 RUN",
+          "on": true,
+          "kind": "coil",
+          "by": "heater"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
       "code": "MESSAGE",
       "ruleId": null,
       "message": "[TC2 단독] TC2 제어 시작 — TC1 25.0 / TC2 25.0 · r1 25.0 → SV2 25.0 (map 25.0)",
@@ -21491,6 +22352,30 @@
       "by": "web",
       "detail": ""
      }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "히터 RUN 꺼짐 (히터 엔진)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "heater_run",
+          "label": "히터 RUN",
+          "on": false,
+          "kind": "coil",
+          "by": "heater"
+         }
+        ]
+       }
+      }
+     }
     }
    ]
   },
@@ -21502,13 +22387,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "f669402077084c6f9b50f225d7013fdf",
+      "instance": "615e55b88b8a4715a0fa734352f53180",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -21788,7 +22673,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0xD304",
+      "message": "D00060=0x9E8A",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -21970,6 +22855,30 @@
      "type": "event",
      "data": {
       "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "히터 RUN 켜짐 (히터 엔진)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "heater_run",
+          "label": "히터 RUN",
+          "on": true,
+          "kind": "coil",
+          "by": "heater"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
       "code": "MESSAGE",
       "ruleId": null,
       "message": "[TC2 단독] TC2 제어 시작 — TC1 25.0 / TC2 25.0 · r1 25.0 → SV2 25.0 (map 25.0)",
@@ -22029,6 +22938,30 @@
      "type": "event",
      "data": {
       "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "히터 RUN 꺼짐 (히터 엔진)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "heater_run",
+          "label": "히터 RUN",
+          "on": false,
+          "kind": "coil",
+          "by": "heater"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
       "code": "PARAMS_READ",
       "ruleId": null,
       "message": "컨트롤러 값을 읽었습니다(연결) · 35개",
@@ -22049,13 +22982,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "46c0b30de5064419bc71236c51f61f59",
+      "instance": "d76b67a087934ff7a68b1f063c130429",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -22335,7 +23268,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0x78C9",
+      "message": "D00060=0x814E",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -22444,7 +23377,7 @@
     {
      "type": "run_start",
      "data": {
-      "runId": "e0850b4c1d75",
+      "runId": "8e37f027e67d",
       "recipeName": null,
       "by": "web",
       "name": "Ti 증착",
@@ -22957,7 +23890,7 @@
         "index": 1,
         "total": 12,
         "t": 1760000005.3425,
-        "run_id": "e0850b4c1d75"
+        "run_id": "8e37f027e67d"
        }
       }
      }
@@ -23047,7 +23980,7 @@
         "total": 12,
         "elapsed_s": 3.0,
         "t": 1760000008.3425,
-        "run_id": "e0850b4c1d75"
+        "run_id": "8e37f027e67d"
        }
       }
      }
@@ -23076,7 +24009,7 @@
         "index": 2,
         "total": 12,
         "t": 1760000008.3425,
-        "run_id": "e0850b4c1d75"
+        "run_id": "8e37f027e67d"
        }
       }
      }
@@ -23182,7 +24115,7 @@
         "total": 12,
         "elapsed_s": 7.0,
         "t": 1760000015.3425,
-        "run_id": "e0850b4c1d75"
+        "run_id": "8e37f027e67d"
        }
       }
      }
@@ -23214,7 +24147,7 @@
         "index": 3,
         "total": 12,
         "t": 1760000015.3425,
-        "run_id": "e0850b4c1d75"
+        "run_id": "8e37f027e67d"
        }
       }
      }
@@ -23276,6 +24209,30 @@
        "source": "process",
        "kind": "step",
        "data": null
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Ar 밸브 켜짐 (공정)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ar_valve",
+          "label": "Ar 밸브",
+          "on": true,
+          "kind": "coil",
+          "by": "process"
+         }
+        ]
+       }
       }
      }
     },
@@ -23365,7 +24322,7 @@
         "total": 12,
         "elapsed_s": 7.0,
         "t": 1760000022.3425,
-        "run_id": "e0850b4c1d75"
+        "run_id": "8e37f027e67d"
        }
       }
      }
@@ -23401,7 +24358,7 @@
         "index": 4,
         "total": 12,
         "t": 1760000022.3425,
-        "run_id": "e0850b4c1d75"
+        "run_id": "8e37f027e67d"
        }
       }
      }
@@ -23486,7 +24443,7 @@
         "total": 12,
         "elapsed_s": 1.0,
         "t": 1760000023.3414583,
-        "run_id": "e0850b4c1d75"
+        "run_id": "8e37f027e67d"
        }
       }
      }
@@ -23515,7 +24472,7 @@
         "index": 5,
         "total": 12,
         "t": 1760000023.3414583,
-        "run_id": "e0850b4c1d75"
+        "run_id": "8e37f027e67d"
        }
       }
      }
@@ -23645,6 +24602,65 @@
        "source": "safety",
        "kind": "step",
        "seq": "all_stop"
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Rotary·FV·MV·Turbo·Ar 밸브·MV 인터락 꺼짐 (ALL STOP)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "rotary",
+          "label": "Rotary",
+          "on": false,
+          "kind": "coil",
+          "by": "all_stop"
+         },
+         {
+          "name": "fv",
+          "label": "FV",
+          "on": false,
+          "kind": "coil",
+          "by": "all_stop"
+         },
+         {
+          "name": "mv",
+          "label": "MV",
+          "on": false,
+          "kind": "coil",
+          "by": "all_stop"
+         },
+         {
+          "name": "turbo",
+          "label": "Turbo",
+          "on": false,
+          "kind": "coil",
+          "by": "all_stop"
+         },
+         {
+          "name": "ar_valve",
+          "label": "Ar 밸브",
+          "on": false,
+          "kind": "coil",
+          "by": "all_stop"
+         },
+         {
+          "name": "mv_interlock",
+          "label": "MV 인터락",
+          "on": false,
+          "kind": "ladder",
+          "by": "all_stop"
+         }
+        ]
+       }
       }
      }
     },
@@ -23801,7 +24817,7 @@
         "total": 12,
         "elapsed_s": 9.3,
         "t": 1760000032.6425,
-        "run_id": "e0850b4c1d75"
+        "run_id": "8e37f027e67d"
        }
       }
      }
@@ -23809,7 +24825,7 @@
     {
      "type": "run_end",
      "data": {
-      "runId": "e0850b4c1d75",
+      "runId": "8e37f027e67d",
       "result": "error",
       "reasonCode": "ALL_STOP",
       "summary": {
@@ -23933,13 +24949,13 @@
      "type": "hello",
      "data": {
       "equipment": "CHK2",
-      "instance": "279e10241c33423f9b1a561a9ca3bfcf",
+      "instance": "bb1607707c6e4a00ab84c8f989339b01",
       "program": "chk-v2",
       "version": "unknown",
       "runMode": "prod",
-      "schemaHash": "a31f444ad3ea4ee26270a944930ecdddfe6307e332dc38243688b00c1fd78924",
+      "schemaHash": "901731a6a7914a23881ec4af4268b8fe88d527302d5a5f9f005f65af1c6ea75a",
       "configVersion": 0,
-      "webSchemaHash": "dbc2ec441ef183e61abfb0f01bff42d55082ecd5b495ad8d042aa9c19a06d0db",
+      "webSchemaHash": "2652c8ae4d8c1c61c83ecfb47544f2d0192ddce1b155e76ff03b23b672b1a748",
       "overriddenKeys": [],
       "snapshotColumns": [
        "ts",
@@ -24219,7 +25235,7 @@
       "level": "info",
       "code": "MARKER_WRITTEN",
       "ruleId": null,
-      "message": "D00060=0x525E",
+      "message": "D00060=0x86B2",
       "context": {
        "source": "plc",
        "kind": "marker_written",
@@ -24328,7 +25344,7 @@
     {
      "type": "run_start",
      "data": {
-      "runId": "d44d8de8432d",
+      "runId": "0010e67cdca6",
       "recipeName": null,
       "by": "web",
       "name": "Ti 증착",
@@ -24841,7 +25857,7 @@
         "index": 1,
         "total": 12,
         "t": 1760000005.3425,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -24931,7 +25947,7 @@
         "total": 12,
         "elapsed_s": 3.0,
         "t": 1760000008.3425,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -24960,7 +25976,7 @@
         "index": 2,
         "total": 12,
         "t": 1760000008.3425,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25066,7 +26082,7 @@
         "total": 12,
         "elapsed_s": 7.0,
         "t": 1760000015.3425,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25098,7 +26114,7 @@
         "index": 3,
         "total": 12,
         "t": 1760000015.3425,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25160,6 +26176,30 @@
        "source": "process",
        "kind": "step",
        "data": null
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Ar 밸브 켜짐 (공정)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "ar_valve",
+          "label": "Ar 밸브",
+          "on": true,
+          "kind": "coil",
+          "by": "process"
+         }
+        ]
+       }
       }
      }
     },
@@ -25249,7 +26289,7 @@
         "total": 12,
         "elapsed_s": 7.0,
         "t": 1760000022.3425,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25285,7 +26325,7 @@
         "index": 4,
         "total": 12,
         "t": 1760000022.3425,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25370,7 +26410,7 @@
         "total": 12,
         "elapsed_s": 1.0,
         "t": 1760000023.3414583,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25399,7 +26439,7 @@
         "index": 5,
         "total": 12,
         "t": 1760000023.3414583,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25445,7 +26485,7 @@
         "total": 12,
         "elapsed_s": 6.0,
         "t": 1760000029.3404167,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25476,7 +26516,7 @@
         "index": 6,
         "total": 12,
         "t": 1760000029.3404167,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25517,6 +26557,30 @@
      "type": "event",
      "data": {
       "level": "info",
+      "code": "PLC_COMMANDED_CHANGE",
+      "ruleId": null,
+      "message": "Gun1 셔터 켜짐 (공정)",
+      "context": {
+       "source": "plc",
+       "kind": "commanded_change",
+       "data": {
+        "changes": [
+         {
+          "name": "s1",
+          "label": "Gun1 셔터",
+          "on": true,
+          "kind": "coil",
+          "by": "process"
+         }
+        ]
+       }
+      }
+     }
+    },
+    {
+     "type": "event",
+     "data": {
+      "level": "info",
       "code": "BLOCK",
       "ruleId": null,
       "message": "6 shutter → ok",
@@ -25542,7 +26606,7 @@
         "total": 12,
         "elapsed_s": 1.0,
         "t": 1760000030.3404167,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25576,7 +26640,7 @@
         "index": 7,
         "total": 12,
         "t": 1760000030.3404167,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25661,7 +26725,7 @@
         "total": 12,
         "elapsed_s": 1.7,
         "t": 1760000032.0,
-        "run_id": "d44d8de8432d"
+        "run_id": "0010e67cdca6"
        }
       }
      }
@@ -25669,7 +26733,7 @@
     {
      "type": "run_end",
      "data": {
-      "runId": "d44d8de8432d",
+      "runId": "0010e67cdca6",
       "result": "error",
       "reasonCode": "PROGRAM_EXIT",
       "summary": {
