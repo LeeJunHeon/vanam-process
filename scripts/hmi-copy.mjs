@@ -14,6 +14,7 @@ const args = process.argv.slice(2);
 const TARGETS = {
   chk: { from: "dist-hmi", pkg: "chk", name: "챔버K v2" },
   ch12: { from: "dist-hmi/ch12", pkg: "ch12", name: "Chamber.Total_program(챔버12 v2)" },
+  inline: { from: "dist-hmi/inline", pkg: "inline", name: "In-Line-Sputter(인라인 스퍼터 v2)" },
 };
 const tAt = args.indexOf("--target");
 const tName = tAt >= 0 && args[tAt + 1] ? args[tAt + 1] : "chk";
