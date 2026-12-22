@@ -124,6 +124,21 @@ const check = (name, cond, got) => NEW.push({ name, ok: !!cond, got });
         && field(r, "원인") === " • power_output: DC 출력 꺼짐" && sub(r) === "CH2 · Cu", widgets(r));
 }
 {
+  // 장비 묶음 24 — 공정 동안 기록 쓰기 실패 건수(result_detail.write_failures)는 새 카드 대신 종료 카드 한 줄
+  const st = C.emptyState();
+  const items = C.buildCh12Items([
+    e("run_start", { runId: "w1", chamber: "ch2", name: "시험 공정", stepNo: 1, params: { process_note: "시험 공정", process_name: "시험 공정" } }, "w1"),
+    e("run_end", { runId: "w1", chamber: "ch2", result: "ok", summary: { name: "시험 공정", detail: { write_failures: 3 } } }, "w2"),
+  ], { now: new Date(NOW) }, st);
+  check("기록 실패 — 종료 카드 1장에 '기록 실패 3건'", items.length === 2 && items[1].kind === "run_end" && field(items[1], "기록 실패") === "3건",
+        items.map((i) => i.kind));
+  const zero = C.buildCh12Items([
+    e("run_start", { runId: "w2", chamber: "ch2", name: "시험 공정", stepNo: 1, params: { process_name: "시험 공정" } }, "w3"),
+    e("run_end", { runId: "w2", chamber: "ch2", result: "ok", summary: { name: "시험 공정", detail: { write_failures: 0 } } }, "w4"),
+  ], { now: new Date(NOW) }, C.emptyState());
+  check("기록 실패 0건 → 줄 없음", zero.length === 2 && field(zero[1], "기록 실패") === undefined, widgets(zero[1]));
+}
+{
   // 허브가 재시작 뒤 열린 공정을 몰라 run_end 를 event 로 낸 경우
   const items = C.buildCh12Items([e("event", ctxEv("ch1", "run_end", "Ti", { run_id: "r3", status: "error" }, "PROGRAM_RESTART", "warn"), "c1")],
     { now: new Date(NOW) }, C.emptyState());

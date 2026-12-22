@@ -21,6 +21,7 @@ export const KINDS = {
   pcStart: ["PC_START"], pcStop: ["PC_STOP"], pcSelect: ["PC_SELECT_CH"], pcErrClear: ["PC_ERROR_CLEAR"],
   tspStart: ["TSP_START"], tspStop: ["TSP_STOP"], tspSchedule: ["TSP_SCHEDULE"],
   heaterOnOff: ["HEATER_ONOFF"], heaterApply: ["HEATER_APPLY"], heaterReset: ["HEATER_RESET"],
+  igManual: ["IG_MANUAL"],
   thkZero: ["THICKNESS_ZERO"], thkReload: ["THICKNESS_RELOAD"], thkWindow: ["THICKNESS_WINDOW"], powerSelect: ["POWER_SELECT"], dump: ["RUNTIME_DUMP"],
   plc: ["PLC_BUTTON"],
 } as const;

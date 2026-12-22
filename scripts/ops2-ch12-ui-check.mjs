@@ -141,7 +141,7 @@ await esbuild.build({
     resolveDir: root, loader: "ts", contents: `
       export { default as Ch12Run, ChamberRun, trendDefs, TREND_COLS12 } from "./components/ops2/ch12/Ch12Run";
       export { PcPanel, TspPanel, PresputterPanel, RobotPanel, CommonOps } from "./components/ops2/ch12/Ch12Aux";
-      export { HeaterBox12, ThicknessBox12, ChamberDevices, VacuumBox12, ShutterBox12, GasBox12, PowerBox12 } from "./components/ops2/ch12/Ch12Devices";
+      export { HeaterBox12, ThicknessBox12, ChamberDevices, VacuumBox12, ShutterBox12, GasBox12, PowerBox12, IgBox12, igManualText, LinkChips, restartsOf } from "./components/ops2/ch12/Ch12Devices";
       export { StatusBand12, StatusBar12 } from "./components/ops2/ch12/Ch12Status";
       export { default as Ch12Hmi, drawnTargets, plcAsk, plcContext, plcChamber, HAZARD_TEXT } from "./components/ops2/ch12/Ch12Hmi";
       export { default as Ch12Confirm, PlcConfirmBody, recordNote, isPlcAsk, runRed } from "./components/ops2/ch12/Ch12Confirm";
@@ -312,6 +312,40 @@ const statusView = (over = {}) => render(U.Ch12Run, { ...runP0, view: "status", 
   const heaterVals = ht.includes(Number(st.heater.pv).toFixed(1)) && ht.includes("히터") && sv.includes("히터") && !/\(D1\d\d\)/.test(ht);
   check("ui:chamber-values — 챔버 장비 박스 1초 값(상태 탭 — 가스·압력·Ion Gauge·CH2 두께 판정은 CH2 칸 두께 모니터 박스, 히터 값은 CH2 칸 히터 박스)",
         labels.length > 0 && miss.length === 0 && heaterVals, { miss, heaterVals });
+}
+{
+  // 장비 묶음 24 — IG 수동 ON/OFF(v1 main 45214cf IG 패널 → 명령 IG_MANUAL {ch, on}) · 장비 통신 작업 재시작 횟수 칩(state.links[블록].restarts)
+  const asks = [];
+  const ctx = { bundle, st, lock: noLock, onAsk: (a) => asks.push(a) };
+  const m = st.engines?.["igm.ch1"];
+  const html = render(U.IgBox12, { ctx, ch: "ch1" });
+  const b = buttons(html), t = textOf(html);
+  const cmdDef = bundle.commands.find((c) => c.kind === "IG_MANUAL");
+  check("ui:ig-manual — Ion Gauge 박스 수동 켜기·끄기(장비 IG_MANUAL 명령·engines igm.chN 상태 그대로, 켤 수 없으면 막힘)",
+        !!cmdDef && !!m && "수동 켜기" in b && "수동 끄기" in b && b["수동 켜기"] === !m.canOn && b["수동 끄기"] === !m.canOff
+        && t.includes(`수동: ${U.igManualText(m)}`), { m, b, cmd: !!cmdDef });
+  // 상태 글 — 장비 v1 문구(ON·OFF)를 용어표 말로, 사유가 상태 이름을 이미 말하면 사유만
+  const texts = [[{ state: "on", stateText: "ON", reason: "" }, "켜짐"], [{ state: "in_use", stateText: "공정 사용 중", reason: "CH1 공정 중" }, "공정 사용 중 · CH1 공정 중"],
+    [{ state: "auto_off", stateText: "자동 OFF(Main Valve 닫힘)", reason: "Main Valve 닫힘" }, "자동 꺼짐 · Main Valve 닫힘"],
+    [{ state: "unconfirmed", stateText: "OFF 미확인", reason: "OFF 미확인 — 게이지 전면 확인" }, "꺼짐 미확인 — 게이지 전면 확인"]];
+  const badText = texts.filter(([x, w]) => U.igManualText(x) !== w).map(([x, w]) => [w, U.igManualText(x)]);
+  check("ui:ig-manual-text — 수동 상태 글은 용어표 말(켜짐·꺼짐), 같은 말 두 번 없음", badText.length === 0, badText);
+  const on = { ...st, engines: { ...st.engines, "igm.ch1": { ...m, state: "off", stateText: "꺼짐", canOn: true, canOff: true } } };
+  const ho = render(U.IgBox12, { ctx: { ...ctx, st: on }, ch: "ch1" });
+  const press = (label) => { const re = new RegExp(`<button[^>]*>[\\s\\S]*?${label}[\\s\\S]*?</button>`); return re.test(ho); };
+  // 확인창 인자 — 버튼 onClick 은 서버 그리기로 못 누르니, 같은 인자 만들기(chArgs)를 직접 본다
+  const argsOn = L.chArgs(bundle, "IG_MANUAL", "ch1", { on: true }), argsOff = L.chArgs(bundle, "IG_MANUAL", "ch2", { on: false });
+  check("ui:ig-manual-args — 켜기 {ch:1, on:true} · 끄기 {ch:2, on:false}(정의에 없는 키 없음)",
+        press("수동 켜기") && buttons(ho)["수동 켜기"] === false && JSON.stringify(argsOn) === JSON.stringify({ ch: 1, on: true })
+        && JSON.stringify(argsOff) === JSON.stringify({ ch: 2, on: false }), { argsOn, argsOff });
+  const off = { ...st, engines: { ...st.engines, "igm.ch1": { ...m, enabled: false } } };
+  check("ui:ig-manual-disabled — IG_MANUAL_ENABLED 꺼짐이면 버튼 없음", !("수동 켜기" in buttons(render(U.IgBox12, { ctx: { ...ctx, st: off }, ch: "ch1" }))), null);
+  const r0 = textOf(render(U.LinkChips, { link: st.links["ch1.ig"] }));
+  const r2 = textOf(render(U.LinkChips, { link: { ...st.links["ch1.ig"], restarts: 2 } }));
+  const box = textOf(render(U.IgBox12, { ctx: { ...ctx, st: { ...st, links: { ...st.links, "ch1.ig": { ...st.links["ch1.ig"], restarts: 3 } } } }, ch: "ch1" }));
+  check("ui:worker-restarts — 장비 통신 작업 재시작 횟수 칩(0 이면 없음 · n 이면 '재시작 n회' — 장비 박스 머리)",
+        st.links["ch1.ig"].restarts === 0 && !r0.includes("재시작") && r2.includes("재시작 2회") && box.includes("재시작 3회")
+        && U.restartsOf({ restarts: 4 }) === 4 && U.restartsOf(undefined) === 0, { r0, r2, link: st.links["ch1.ig"] });
 }
 {
   // W-20 ① 장비 박스 틀 — 챔버K DevCard(머리 제목·칩 → 큰 값/요약 → 줄 → 상태 → 안내 → 맨 아래 버튼 줄, 버튼 없으면 줄 없음) · 읽는 순서

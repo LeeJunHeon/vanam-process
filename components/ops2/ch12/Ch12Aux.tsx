@@ -8,14 +8,14 @@
 // 명령 종류·인자·잠금·확인창 문구는 W-19 칸 그대로(틀만 바꿈). 값은 1초 행 블록(묶음 snapshot — pc.rf·tsp·tsp.ig)과 엔진 상태(state.engines).
 import { useMemo, useState } from "react";
 import { Play, Square, X } from "lucide-react";
-import { FS, Btn, Chip, Empty, FieldValue, KV, QBadge, type Ask } from "../chk/kit";
+import { FS, Btn, Chip, Empty, FieldValue, KV, type Ask } from "../chk/kit";
 import { DevCard } from "../chk/Chk2Devices";
 import { StateBadge, StateTag } from "../chk/StateTag";
 import { paramValue } from "../chk/logic";
 import { useChk2Mode } from "../chk/mode";
 import type { FeedItem } from "../chk/useChk2";
 import { fmtKst } from "@/lib/ops2/time";
-import { Big12, RfUncmdChip, blockOf, rfShownState, viewDef } from "./Ch12Devices";
+import { Big12, LinkChips, RfUncmdChip, blockOf, rfShownState, viewDef } from "./Ch12Devices";
 import { NumField, TextField, TimeField } from "./Ch12Inputs";
 import { ch12LogLine } from "./Ch12Logs";
 import {
@@ -105,7 +105,7 @@ export function PcPanel({ bundle, st, lock, onAsk, recipes, getRecipe }: Common 
   const shown = rfShownState(st, "pc.rf", detail);                // W-21·22 B — RF 꺼짐이면 Forward·Reflected 0 W(평소 보기)
   return (
     <DevCard title={pc} sub={detail ? rf0?.desc : undefined}
-      chip={<><ProcChip bundle={bundle} st={st} ch="pc" /><RfUncmdChip snap={snap} block="pc.rf" /><QBadge link={st?.links?.["pc.rf"]} /></>}
+      chip={<><ProcChip bundle={bundle} st={st} ch="pc" /><RfUncmdChip snap={snap} block="pc.rf" /><LinkChips link={st?.links?.["pc.rf"]} /></>}
       big={rf && <Big12 f={rf.fields.find((f) => f.name === "fwd_w")} snap={shown?.snapshot} bundle={bundle} off={st?.links?.["pc.rf"]?.q === "off"} />}
       note={<>
         {!recipes && <p>{`레시피는 아래 '${CARD.localFiles}'에서 CSV 를 골라 불러옵니다.`}</p>}
@@ -195,7 +195,7 @@ export function TspPanel({ bundle, st, lock, onAsk, nowMs }: Common & { nowMs: n
   if (cc.value !== null) args.cycles = cc.value;
   return (
     <DevCard title={name} sub={detail ? tsp?.desc : undefined}
-      chip={<><ProcChip bundle={bundle} st={st} ch="tsp" /><QBadge link={st?.links?.tsp} /></>}
+      chip={<><ProcChip bundle={bundle} st={st} ch="tsp" /><LinkChips link={st?.links?.tsp} /></>}
       big={ig && <Big12 f={ig.fields.find((f) => f.name === "pressure_torr")} snap={snap} bundle={bundle} off={st?.links?.["tsp.ig"]?.q === "off"} />}
       note={<p>켜짐 {short(pv("TSP_ON_SEC"))} s / 꺼짐 {short(pv("TSP_OFF_SEC"))} s. 바꾸기는 {local ? "웹 화면 " : ""}설정 탭의 TSP 운전에서 합니다.</p>}
       actions={<>
@@ -327,7 +327,7 @@ export function CommonOps({ bundle, st, lock, onAsk, plcOk }: Common & { plcOk: 
   const ps = plcOk ? st?.snapshot?.["plc.sw_power_select"] === true : null;
   const why = reason.trim();
   return (
-    <DevCard title={CARD.common} chip={<QBadge link={st?.links?.plc} />}
+    <DevCard title={CARD.common} chip={<LinkChips link={st?.links?.plc} />}
       note={<p>런타임 덤프는 장비 기록 폴더에 지금 상태·스레드 목록을 남깁니다(동시에 1개).</p>}
       actions={<Btn lock={lock(kDump)} onClick={() => onAsk({ kind: kDump, label: "런타임 덤프", args: why ? { reason: why } : {},
         lines: [why ? `사유: ${why}` : "사유 없음(수동 버튼)"], note: "장비 기록 폴더에 지금 상태·스레드 목록을 남깁니다(동시에 1개)." })}>런타임 덤프</Btn>}>

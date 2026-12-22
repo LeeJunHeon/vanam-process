@@ -36,6 +36,14 @@ export type BoxCtx = {
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 export const blockOf = (b: Ch12Bundle | null, name: string) => b?.snapshot?.blocks?.find((x) => x.name === name);
 
+/** 장비 통신 작업 재시작 횟수(장비 묶음 24 state.links[블록].restarts — 오류로 멈춘 작업 스레드를 고정 간격으로 다시 시작한 횟수) */
+export const restartsOf = (link: unknown): number => num((link as { restarts?: unknown } | undefined)?.restarts) ?? 0;
+/** 품질 배지 + 재시작 칩(0 이면 칩 없음) */
+export function LinkChips({ link }: { link?: Parameters<typeof QBadge>[0]["link"] }) {
+  const n = restartsOf(link);
+  return <>{n > 0 && <Chip tone="warn" title="프로그램 시작 뒤 통신 작업이 오류로 멈췄다가 다시 시작된 횟수">재시작 {n}회</Chip>}<QBadge link={link} /></>;
+}
+
 /** 블록을 화면 이름으로 — 평소 보기: 옛 말 → 용어표 말, 라벨 끝 레지스터 주소 '(D119)' 빼기, 마우스 설명은 help(W-19 BlockCard 와 같은 규칙) */
 export function viewDef(def0: BlockDef, detail: boolean, strip: string | null): BlockDef {
   if (detail) return { ...def0, label: dropPrefix(def0.label, strip), fields: def0.fields.map((f) => ({ ...f, label: dropPrefix(f.label, strip) })) };
@@ -93,7 +101,7 @@ export function BlockBox({ ctx, name, strip, title, big, rows, states, chipOn, c
   return (
     <DevCard title={title ?? def.label} sub={detail ? def0.desc : undefined} off={off} onConfig={onConfig}
       chip={<>{onF && !off && <Chip tone={snap?.[onF.column] === true ? "dark" : "neutral"}>{snap?.[onF.column] === true ? "출력 켜짐" : "출력 꺼짐"}</Chip>}
-        {chip}<QBadge link={link} /></>}
+        {chip}<LinkChips link={link} /></>}
       big={bigF && <Big12 f={bigF} snap={snap} bundle={bundle} off={off} title={tipOf(bigF)} />}
       summary={summary}
       note={note} actions={actions} actionsEnd={actionsEnd}>
@@ -144,7 +152,7 @@ export function VacuumBox12({ ctx, ch }: { ctx: BoxCtx; ch: Ch }) {
   const pumps = [`r_p_${n}_sw`, `turbo_${n}_sw`].filter((c) => snap?.[`plc.${c}`] === true).map(nm);
   const unknown = snap?.[`plc.r_p_${n}_sw`] === undefined;
   return (
-    <DevCard title={CARD.vacuum} sub={detail ? blockOf(bundle, "plc")?.desc : undefined} chip={<QBadge link={st?.links?.plc} />}
+    <DevCard title={CARD.vacuum} sub={detail ? blockOf(bundle, "plc")?.desc : undefined} chip={<LinkChips link={st?.links?.plc} />}
       summary={unknown ? "—" : pumps.length ? `${pumps.join("·")} 운전` : "펌프 정지"}
       states={<>
         <PlcTag bundle={bundle} snap={snap} col={`r_p_${n}_sw`} label={nm(`r_p_${n}_sw`)} words="onoff" />
@@ -179,7 +187,7 @@ export function LoadlockBox12({ ctx, plcOk = true }: { ctx: BoxCtx; plcOk?: bool
   const offs = itl.filter((f) => snap?.[f.column] === false);
   const known = itl.some((f) => typeof snap?.[f.column] === "boolean");
   return (
-    <DevCard title={title} sub={detail ? blockOf(bundle, "plc")?.desc : undefined} chip={<QBadge link={st?.links?.plc} />} summary={sum}
+    <DevCard title={title} sub={detail ? blockOf(bundle, "plc")?.desc : undefined} chip={<LinkChips link={st?.links?.plc} />} summary={sum}
       states={<>
         <PlcTag bundle={bundle} snap={snap} col="l_r_p_sw" label={nm("l_r_p_sw")} words="onoff" />
         <PlcTag bundle={bundle} snap={snap} col="l_r_v_sw" label={nm("l_r_v_sw")} words="open" />
@@ -220,7 +228,7 @@ export function ShutterBox12({ ctx, ch }: { ctx: BoxCtx; ch: Ch }) {
   const zpos = ["up", "mid", "down"].find((x) => snap?.[`plc.z${n}_${x}_location`] === true);
   const chuck = buttonName(bundle, `z_m_p_${n}_sw`, label);
   return (
-    <DevCard title={CARD.shutter} sub={detail ? blockOf(bundle, "plc")?.desc : undefined} chip={<QBadge link={st?.links?.plc} />}
+    <DevCard title={CARD.shutter} sub={detail ? blockOf(bundle, "plc")?.desc : undefined} chip={<LinkChips link={st?.links?.plc} />}
       summary={unknown ? "—" : open.length ? `${open.join("·")} 열림` : "셔터 모두 닫힘"}
       states={<>
         {shutters.map((c) => <PlcTag key={c} bundle={bundle} snap={snap} col={c} label={nm(c)} words="open" />)}
@@ -264,9 +272,38 @@ export function GasBox12({ ctx, ch }: { ctx: BoxCtx; ch: Ch }) {
   );
 }
 
-/** Ion Gauge — 큰 값 압력, 줄 = 상태 */
-export const IgBox12 = ({ ctx, ch }: { ctx: BoxCtx; ch: Ch }) =>
-  <BlockBox ctx={ctx} name={`${ch}.ig`} strip={placeName(ctx.bundle, ch)} big="pressure_torr" />;
+/** Ion Gauge 수동 상태(장비 묶음 24 state.engines["igm.chN"] — v1 main 45214cf IG 패널) */
+type IgManualWeb = { enabled?: boolean; state?: string; stateText?: string; reason?: string; reasonRed?: boolean; canOn?: boolean; canOff?: boolean };
+const IG_MANUAL_STATE: Record<string, string> = {
+  off: "꺼짐", starting: "켜는 중", on: "켜짐", stopping: "끄는 중", in_use: "공정 사용 중", auto_off: "자동 꺼짐", unconfirmed: "꺼짐 미확인",
+};
+/** 수동 상태 한 줄 — 상태 이름(용어표 말) + 사유. 장비 글은 v1 문구('OFF 미확인' 등)라 보일 때만 바꾸고, 사유에 상태 이름이 있으면 사유만 */
+export function igManualText(m: IgManualWeb | null): string {
+  const label = IG_MANUAL_STATE[m?.state ?? ""] ?? m?.stateText ?? "-";
+  const why = toTerms12(m?.reason ?? "").replace(/(?<![A-Za-z])OFF(?![A-Za-z])/g, "꺼짐").replace(/(?<![A-Za-z])ON(?![A-Za-z])/g, "켜짐");
+  return !why ? label : why.includes(label) ? why : `${label} · ${why}`;
+}
+
+/** Ion Gauge — 큰 값 압력, 줄 = 상태. 장비에 IG_MANUAL 명령이 있으면 수동 켜기·끄기(공정이 시작되면 장비가 공정에 넘긴다) */
+export function IgBox12({ ctx, ch }: { ctx: BoxCtx; ch: Ch }) {
+  const { bundle, st, lock, onAsk } = ctx;
+  const m = (st?.engines?.[`igm.${ch}`] ?? null) as IgManualWeb | null;
+  const k = pickKind(bundle, KINDS.igManual), key = `${k}@${ch}`;
+  const ops = hasKind(bundle, KINDS.igManual) && !!m && m.enabled !== false;
+  return (
+    <BlockBox ctx={ctx} name={`${ch}.ig`} strip={placeName(bundle, ch)} big="pressure_torr"
+      note={ops ? <p data-ig-manual={ch} className={m?.reasonRed ? "font-semibold text-[#B42318]" : "text-[#1B1F24]"}>{`수동: ${igManualText(m)}`}</p> : undefined}
+      actions={ops ? <>
+        <Btn kind="primary" lock={lock(k, key) ?? (m?.canOn ? null : "지금은 켤 수 없습니다")}
+          onClick={() => onAsk({ kind: k, key, label: "Ion Gauge 수동 켜기", args: chArgs(bundle, k, ch, { on: true }),
+            lines: ["Ion Gauge 를 수동으로 켭니다.", "켜 둔 채 공정이 시작되면 공정이 이어서 씁니다."],
+            note: "공정이 Ion Gauge 를 쓰는 중이면 장비가 받지 않습니다." })}>수동 켜기</Btn>
+        <Btn lock={lock(k, key) ?? (m?.canOff ? null : "지금은 끌 수 없습니다")}
+          onClick={() => onAsk({ kind: k, key, label: "Ion Gauge 수동 끄기", stop: true, args: chArgs(bundle, k, ch, { on: false }),
+            note: "공정이 Ion Gauge 를 쓰는 중이면 장비가 받지 않습니다." })}>수동 끄기</Btn>
+      </> : undefined} />
+  );
+}
 
 /** RF 표시(W-21·22 B — 장비 묶음 17 <블록>.cmd_on·uncommanded): 둘 다 false 면 'off'(평소 보기는 Forward·Reflected 0 W · 꺼짐 —
  *  꺼진 RF 의 A/D 잡음을 보이지 않음), uncommanded 면 'uncmd'(주의 칩 + 읽은 값), 그 밖(켜짐·옛 묶음에 필드 없음·모름)은 'raw'(읽은 값).
@@ -394,7 +431,7 @@ export function HeaterBox12({ ctx, plcOk }: { ctx: BoxCtx; plcOk: boolean }) {
   }) : undefined;
   return (
     <DevCard title={CARD.heater} sub={detail ? def0?.desc : undefined} off={off} onConfig={onConfig}
-      chip={<>{p && <Chip tone={tone}>{BADGE_WORD[badge] ?? toTerms12(badge)}</Chip>}<QBadge link={link} /></>}
+      chip={<>{p && <Chip tone={tone}>{BADGE_WORD[badge] ?? toTerms12(badge)}</Chip>}<LinkChips link={link} /></>}
       big={(
         <div title={fieldTipOf(bundle, "ch2.heater.pv", detail)} data-heater-panel="">
           <p className={`${FS.small} text-[#5B6470]`}>{fieldName(bundle, "ch2.heater.pv", "CH2")}</p>

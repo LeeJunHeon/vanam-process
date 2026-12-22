@@ -356,6 +356,9 @@ export function endCard(ok: boolean, merged: Obj, runErrors: string[], extra: [s
   if (truthy(merged.thickness_jumps)) setdefault("큰 튐", pyS(merged.thickness_jumps));
   const warns = Array.isArray(merged.warnings) ? merged.warnings : [];
   if (warns.length) setdefault("주의", preview(warns));
+  // 공정 동안 기록(로그·CSV·엑셀) 쓰기 실패 건수 — 장비 묶음 24 result_detail.write_failures(새 채팅 대신 종료 카드에 한 줄 — D467)
+  const wf = pyFloatOrNull(merged.write_failures);
+  if (wf !== null && Number.isFinite(wf) && wf > 0) setdefault("기록 실패", `${Math.trunc(wf)}건`);
   for (const [k, v] of extra) setdefault(k, v);
   let list: [string, unknown][] = [["결과", base], ...fields];
   let subtitle = name;

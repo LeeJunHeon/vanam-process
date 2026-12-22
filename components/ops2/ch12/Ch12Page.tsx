@@ -42,6 +42,7 @@ import Ch12Recipes from "./Ch12Recipes";
 import Ch12Run, { TREND_COLS12 } from "./Ch12Run";
 import Ch12SeqEdit from "./Ch12SeqEdit";
 import { StatusBand12, StatusBar12, type ConnInfo } from "./Ch12Status";
+import { restartsOf } from "./Ch12Devices";
 import { lockReason, plcCol, plcStaleSec } from "./logic";
 import { asCh12, asChk, type Ch12State } from "./types";
 import { settingValue12, toTerms12 } from "@/lib/ops2/ch12/terms";
@@ -318,8 +319,10 @@ export function Ch12Device({ equipment, dirtyRef, mode: screen = "web" }: {
   const cs = connOf(age, now, LATE_MS, LOST_MS, local && !d.streamUp);
   const conn: ConnInfo = neverConnected ? { label: "연결 대기", tone: "neutral" } : { label: <ConnLabel parts={connParts(cs)} />, tone: cs.tone };
   const lostCs = connOf(age, now, LATE_MS, LOST_MS);
+  const restarts = Object.values(st?.links ?? {}).reduce((a, l) => a + restartsOf(l), 0);   // 장비 통신 작업 재시작 합(묶음 24)
   const links: ConnInfo[] = [
     ...(neverConnected ? [] : [{ label: plcOk ? "PLC 정상" : "PLC 값 오래됨", tone: (plcOk || !connected ? "neutral" : "warn") as ConnInfo["tone"] }]),
+    ...(neverConnected || restarts <= 0 ? [] : [{ label: `장비 통신 재시작 ${restarts}회`, tone: "warn" as ConnInfo["tone"] }]),
   ];
   const runMode = d.hello.runMode;
   const modeChip = bench ? "bench" : runMode === "sim" ? "sim" : runMode ? "run" : null;
