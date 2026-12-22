@@ -2,6 +2,7 @@
 // 레시피는 기준 장비(CHK2) 것을 CHK2·CHK2-SIM 이 같이 쓴다. 저장할 때 서버도 웹 검사(lib/ops2/chk/recipe.ts)를 돌려
 // 오류·경고 수를 함께 돌려준다 — 오류가 있어도 저장은 된다(작성 중 저장). 검사 기준은 그 장비의 지금 묶음(설정값 포함).
 // 챔버12(CH12·CH12-SIM): kind 는 ch1·ch2(챔버별 블록 레시피), 검사는 lib/ops2/ch12/recipes.ts(블록·v1 행 — 장비와 같은 골든).
+// 인라인(INLINE·INLINE-SIM): kind 는 inline(25 항목 × 10 단계 표 — rows = [{no, steps}]), 검사는 lib/ops2/inline/recipe.ts(묶음 recipe 범위).
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth-helpers";
@@ -9,6 +10,8 @@ import { actorOf, deviceBundle, enabledDevice } from "@/lib/ops2/browser";
 import { checkEnvOf, checkHeaterRecipe, checkOutdated, checkProcessRecipe, type CheckEnv, type Row } from "@/lib/ops2/chk/recipe";
 import { CH12_RECIPE_KINDS, isCh12 } from "@/lib/ops2/ch12/ids";
 import { ch12CheckSummary, ch12Outdated, ch12RecipeEnvOf, type Ch12RecipeEnv } from "@/lib/ops2/ch12/recipes";
+import { INLINE_RECIPE_KINDS, isInline } from "@/lib/ops2/inline/ids";
+import { inlineCheckSummary, inlineOutdated, inlineRecipeEnvOf, type InlineRecipeEnv } from "@/lib/ops2/inline/recipe";
 import { readLimited } from "@/lib/ops2/body";
 import { stripNul } from "@/lib/ops2/ingest";
 import { baseEquipment, canEditRecipes, operatorEquipments } from "@/lib/ops2/perm";
@@ -21,13 +24,14 @@ const NAME_MAX = 80;
 
 export type RecipeCheckSummary = { errors: number; warnings: number; first: string | null };
 
-/** 검사 환경 — 챔버K(CheckEnv) 또는 챔버12(Ch12RecipeEnv) */
-export type AnyRecipeEnv = CheckEnv | Ch12RecipeEnv;
+/** 검사 환경 — 챔버K(CheckEnv)·챔버12(Ch12RecipeEnv)·인라인(InlineRecipeEnv) */
+export type AnyRecipeEnv = CheckEnv | Ch12RecipeEnv | InlineRecipeEnv;
 
 /** 레시피 하나의 웹 검사 결과(수) — 묶음에 열 정의가 없으면 null */
 export function checkSummary(kind: string, rows: unknown, gas: unknown, env: AnyRecipeEnv | null): RecipeCheckSummary | null {
   if (!env) return null;
   if ("ch12" in env) return ch12CheckSummary(kind, rows, env);
+  if ("inline" in env) return inlineCheckSummary(rows, env);
   if (kind === "heater") {
     const steps = Array.isArray(rows) ? (rows.filter((s) => isObj(s)) as Row[]) : [];
     const r = checkHeaterRecipe(steps, isObj(gas) ? (gas as Row) : null, env);
@@ -79,11 +83,12 @@ export async function recipeContext(equipment: string) {
   const canEdit = canEditRecipes(actor, equipment, await operatorEquipments(ops2Db, actor.employeeId));
   const user = auth.session.user;
   const ch12 = isCh12(equipment);
+  const inline = isInline(equipment);
   return {
     ok: true as const, base: baseEquipment(equipment), bundle,
-    env: (ch12 ? ch12RecipeEnvOf(bundle) : checkEnvOf(bundle)) as AnyRecipeEnv | null,
-    kinds: (ch12 ? CH12_RECIPE_KINDS : RECIPE_KINDS) as readonly string[],
-    outdated: ch12 ? ch12Outdated(bundle) : checkOutdated(bundle),
+    env: (ch12 ? ch12RecipeEnvOf(bundle) : inline ? inlineRecipeEnvOf(bundle) : checkEnvOf(bundle)) as AnyRecipeEnv | null,
+    kinds: (ch12 ? CH12_RECIPE_KINDS : inline ? INLINE_RECIPE_KINDS : RECIPE_KINDS) as readonly string[],
+    outdated: ch12 ? ch12Outdated(bundle) : inline ? inlineOutdated(bundle) : checkOutdated(bundle),
     bundleVersion: typeof bundle?.version === "number" ? bundle.version : null,
     canEdit, who: user?.email ?? user?.name ?? "unknown",
   };

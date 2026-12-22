@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/auth-helpers";
 import { ops2Db } from "@/lib/ops2/db";
 import { enabledDevice, limitOf } from "@/lib/ops2/browser";
 import { CH12_CHAMBERS, isCh12 } from "@/lib/ops2/ch12/ids";
+import { INLINE_ZONES, isInline } from "@/lib/ops2/inline/ids";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,8 +17,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ equi
   if (!(await enabledDevice(equipment))) return NextResponse.json({ error: "unknown_device" }, { status: 404 });
 
   const chamber = req.nextUrl.searchParams.get("chamber");
-  if (chamber && !(isCh12(equipment) && (CH12_CHAMBERS as readonly string[]).includes(chamber))) {
-    return NextResponse.json({ error: "bad_query", detail: `chamber 는 챔버12 장비에서만 ${CH12_CHAMBERS.join("·")}` }, { status: 400 });
+  if (chamber && !(isCh12(equipment) && (CH12_CHAMBERS as readonly string[]).includes(chamber))
+    && !(isInline(equipment) && (INLINE_ZONES as readonly string[]).includes(chamber))) {
+    return NextResponse.json({ error: "bad_query", detail: `chamber 는 챔버12 장비 ${CH12_CHAMBERS.join("·")}, 인라인 장비 ${INLINE_ZONES.join("·")}` }, { status: 400 });
   }
   const runs = await ops2Db.ops2Run.findMany({
     where: { equipment, ...(chamber ? { chamber } : {}) },

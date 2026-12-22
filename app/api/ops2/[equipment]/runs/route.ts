@@ -4,6 +4,7 @@ import { ops2Db } from "@/lib/ops2/db";
 import { enabledDevice, limitOf } from "@/lib/ops2/browser";
 import { Prisma } from "@/app/generated/prisma/client";
 import { CH12_CHAMBERS, isCh12 } from "@/lib/ops2/ch12/ids";
+import { INLINE_ZONES, isInline } from "@/lib/ops2/inline/ids";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,8 +41,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ equi
   if (result && !RESULTS.includes(result as (typeof RESULTS)[number])) return bad(`result 는 ${RESULTS.join("·")}`);
   const take = limitOf(q.get("limit"), 20, 100);
   const chamber = q.get("chamber");
-  if (chamber && !(isCh12(equipment) && (CH12_CHAMBERS as readonly string[]).includes(chamber))) {
-    return bad(`chamber 는 챔버12 장비에서만 ${CH12_CHAMBERS.join("·")}`);
+  if (chamber && !(isCh12(equipment) && (CH12_CHAMBERS as readonly string[]).includes(chamber))
+    && !(isInline(equipment) && (INLINE_ZONES as readonly string[]).includes(chamber))) {
+    return bad(`chamber 는 챔버12 장비 ${CH12_CHAMBERS.join("·")}, 인라인 장비 ${INLINE_ZONES.join("·")}`);
   }
 
   const at = Prisma.sql`date_trunc('milliseconds', COALESCE(started_at, ended_at))`;   // 커서(ISO, ms)와 같은 자리수

@@ -24,10 +24,10 @@ export function chkDeviceChoice<T extends { equipment: string }>(all: T[], saved
   return { list, picked, showPicker: list.length > 1 };
 }
 
-// ───────────── 장비 종류별 고르기(챔버12 화면·운전 대시보드 — 챔버K 위 함수와 같은 규칙, 종류를 인자로) ─────────────
-export type EquipKind = "chk" | "ch12";
+// ───────────── 장비 종류별 고르기(챔버12·인라인 화면·운전 대시보드 — 챔버K 위 함수와 같은 규칙, 종류를 인자로) ─────────────
+export type EquipKind = "chk" | "ch12" | "inline";
 /** 종류마다 기준 장비 ID — 이 ID 와 그 시뮬레이터(-SIM)만 그 종류 */
-export const BASE_ID: Record<EquipKind, string> = { chk: CHK_BASE_ID, ch12: "CH12" };
+export const BASE_ID: Record<EquipKind, string> = { chk: CHK_BASE_ID, ch12: "CH12", inline: "INLINE" };
 
 /** 그 종류의 장비인가 — 기준 ID 가 같은 것(CH12·CH12-SIM / CHK2·CHK2-SIM) */
 export function isEquipmentOf(kind: EquipKind, id: string | null | undefined): boolean {

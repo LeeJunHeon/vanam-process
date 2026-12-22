@@ -21,6 +21,8 @@ import { AUTO_RESYNC_BY, AUTO_RESYNC_CODE, autoResyncAction, autoResyncNote, bas
 import { enqueueChat } from "@/lib/ops2/chat";
 import { enqueueChatCh12 } from "@/lib/ops2/ch12/chat";
 import { isCh12, isCh12Chamber } from "@/lib/ops2/ch12/ids";
+import { enqueueChatInline } from "@/lib/ops2/inline/chat";
+import { isInline, isInlineZone } from "@/lib/ops2/inline/ids";
 
 export const LEASE_MS = 30_000;
 const SCHEMA_RETRY_MS = 10 * 60_000;   // 해시가 다른 webSchema 를 받은 뒤 다시 달라고 하지 않는 시간
@@ -301,7 +303,7 @@ async function applyBatch(tx: Tx, ctx: Ctx, raws: unknown[]): Promise<Applied> {
                     note: `장비 저장 값으로 기준 다시 읽기(장비 v${cv ?? "?"})${rs.note ? ` — ${rs.note}` : ""}` },
           });
         }
-        else if (!isCh12(equipment)) {
+        else if (!isCh12(equipment) && !isInline(equipment)) {   // 인라인은 챔버12 v2 와 같게(자동 기준 행 없음)
           // W-23 F: 프로그램 판이 바뀌어 묶음이 기준 행과 어긋나면 그 stored 로 기준 행을 자동으로(적용·되돌리기 대기 중이면 화면 띠만)
           const cv = int(d.configVersion);
           const base = await baseRowOf(tx, equipment, cv);
@@ -341,9 +343,11 @@ async function applyBatch(tx: Tx, ctx: Ctx, raws: unknown[]): Promise<Applied> {
   }
 
   // ── 사건이 붙을 열린 run: 배치 전 DB 상태에서 시작해 배치 순서대로 따라간다 ──
-  //    챔버12 는 (실행, 챔버)마다 — 열쇠 "실행|챔버"(챔버K 는 "실행|" 하나 — 예전과 같다)
+  //    챔버12 는 (실행, 챔버)마다 — 열쇠 "실행|챔버"(챔버K 는 "실행|" 하나 — 예전과 같다). 인라인은 (실행, 구역 ll·pc·auto)마다(챔버12 와 같은 규칙)
   const ch12 = isCh12(equipment);
-  const chamberOf = (v: unknown) => (ch12 && isCh12Chamber(v) ? v : "");
+  const inline = isInline(equipment);
+  const zoned = ch12 || inline;
+  const chamberOf = (v: unknown) => (ch12 ? (isCh12Chamber(v) ? v : "") : inline ? (isInlineZone(v) ? v : "") : "");
   const evChamber = (e: Envelope) => chamberOf(isObj(e.data.context) ? e.data.context.chamber : null);
   const evInstances = [...new Set(events.map((e) => e.instance))];
   const openRun = new Map<string, string>();
@@ -366,8 +370,8 @@ async function applyBatch(tx: Tx, ctx: Ctx, raws: unknown[]): Promise<Applied> {
     else if (e.type === "event") {
       const ctxObj = isObj(e.data.context) ? e.data.context : null;
       const cd = ctxObj && isObj(ctxObj.data) ? ctxObj.data : null;
-      // 챔버12 shared 사건(PLC·카메라·웹 연결 …)은 run 에 붙이지 않는다
-      const shared = ch12 && !evChamber(e);
+      // 챔버12·인라인 shared 사건(PLC·카메라·웹 연결 …)은 run 에 붙이지 않는다
+      const shared = zoned && !evChamber(e);
       eventRun.set(e.id, (cd && str(cd.run_id)) || (shared ? null : openRun.get(k)) || null);
     }
   }
@@ -440,7 +444,7 @@ async function applyBatch(tx: Tx, ctx: Ctx, raws: unknown[]): Promise<Applied> {
     });
     const keep = span.flatMap(({ e, from, to }) => {
       // 챔버12 — runIds(챔버별 마지막 run id)가 있으면 그 run 들에(run_id = data.runId, 없으면 마지막 것)
-      const ids = ch12 && isObj(e.data.runIds)
+      const ids = zoned && isObj(e.data.runIds)
         ? [...new Set(Object.values(e.data.runIds).filter((v): v is string => typeof v === "string" && !!v))] : [];
       if (ids.length) {
         return [{ msgId: e.id, equipment, instance: e.instance, runId: str(e.data.runId) ?? ids[ids.length - 1], fromTs: from, toTs: to,
@@ -639,7 +643,7 @@ export async function processIngest(ctx: Ctx, all: unknown[]): Promise<IngestRes
   publishBrowser(ctx.equipment, wire);
   // 구글챗 알림(W-6) — 커밋된 것으로 outbox 에(같은 원인 envelope id 는 한 번만). 실패해도 ingest 는 그대로
   if (done.length) {
-    await (isCh12(ctx.equipment) ? enqueueChatCh12 : enqueueChat)(ctx.equipment, done, ctx.now).catch((e) =>
+    await (isCh12(ctx.equipment) ? enqueueChatCh12 : isInline(ctx.equipment) ? enqueueChatInline : enqueueChat)(ctx.equipment, done, ctx.now).catch((e) =>
       console.error("[ops2/chat] outbox 넣기 실패", ctx.equipment, String((e as Error)?.message ?? e).slice(0, 300)));
   }
 
@@ -666,7 +670,7 @@ export async function processIngest(ctx: Ctx, all: unknown[]): Promise<IngestRes
       needWebSchema = !ws || !base || ovMissing;
       // W-23 F(챔버K): 이 해시의 묶음은 있지만(다른 장비가 먼저 보냄) 이 장비 기준 행과 정의가 다르면 이 장비의 묶음을 한 번 받는다
       //   (자동 기준 행은 이 장비 stored 로만 만든다). 묶음을 실은 hello·적용 대기 중이면 묻지 않는다(200 KB 반복 방지).
-      if (!needWebSchema && ws && !("webSchema" in hello.data) && !isCh12(ctx.equipment)) {
+      if (!needWebSchema && ws && !("webSchema" in hello.data) && !isCh12(ctx.equipment) && !isInline(ctx.equipment)) {
         const cv = int(hello.data.configVersion);
         const row = await ops2Db.$transaction((tx) => baseRowOf(tx, ctx.equipment, cv));
         if (row?.paramSchemaHash && ws.paramSchemaHash && row.paramSchemaHash !== ws.paramSchemaHash) {

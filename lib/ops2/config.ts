@@ -21,6 +21,7 @@ import { COMMAND_TTL_MS } from "@/lib/ops2/commands";
 import { isObj, type Obj } from "@/lib/ops2/configCheck";
 import { baseDrift, type Drift } from "@/lib/ops2/configDrift";
 import { isCh12 } from "@/lib/ops2/ch12/ids";
+import { isInline } from "@/lib/ops2/inline/ids";
 
 export { CONFIG_REASON, checkParamValue, isObj, type Obj, type ParamDefLite } from "@/lib/ops2/configCheck";
 
@@ -45,7 +46,7 @@ export async function currentConfig(equipment: string, bundle?: Obj | null) {
   ]);
   const baseRow = resync ?? row;
   // 묶음과 어긋난 기준(W-23 F, 챔버K) — 어긋난 동안 지금 값은 묶음 값(values null → 부르는 쪽이 묶음 current)
-  const drift: Drift | null = bundle && !isCh12(equipment) ? baseDrift(baseRow, bundle) : null;
+  const drift: Drift | null = bundle && !isCh12(equipment) && !isInline(equipment) ? baseDrift(baseRow, bundle) : null;   // 인라인은 챔버12 와 같게
   const values = !drift && baseRow && isObj(baseRow.paramValues) ? baseRow.paramValues : null;
   return { version, values, row, drift, base: baseRow ? { version: baseRow.version, kind: baseRow.kind, createdBy: baseRow.createdBy } : null };
 }

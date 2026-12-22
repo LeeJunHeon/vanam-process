@@ -22,6 +22,7 @@ import { alertText, isAlertEvent } from "@/lib/ops2/chatText";
 export { NOTICE_CODES, alertText, isAlertEvent } from "@/lib/ops2/chatText";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { byWord, genericEventName } from "./chk/plain";
+import { INLINE_NAME, isInline } from "./inline/ids";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -333,7 +334,7 @@ async function watchDevices(now: Date): Promise<void> {
         data: [{ equipment: d.equipment, kind: "device_link", msgId: id, status: skip ? "skipped" : "queued", lastError: skip,
                  nextAt: skip ? null : now, createdAt: now,
                  payload: { title: `장비 연결 끊김 · ${text}`, channel: "alert", down: true, lastSeen: seen.toISOString(),
-                            body: linkCard("device-link", false, "장비 연결 끊김", text) } as Prisma.InputJsonValue }],
+                            body: linkCard("device-link", false, "장비 연결 끊김", text, headOf(d.equipment)) } as Prisma.InputJsonValue }],
         skipDuplicates: true,
       });
       if (r.count && !skip) wake();
@@ -356,15 +357,18 @@ async function watchDevices(now: Date): Promise<void> {
       data: [{ equipment: d.equipment, kind: "device_link", msgId: id, status: skip ? "skipped" : "queued", lastError: skip,
                nextAt: skip ? null : now, createdAt: now,
                payload: { title: `장비 연결 복구 · ${text}`, channel: "alert", down: false, lastSeen: seen.toISOString(),
-                          body: linkCard("device-link", true, "장비 연결 복구", text) } as Prisma.InputJsonValue }],
+                          body: linkCard("device-link", true, "장비 연결 복구", text, headOf(d.equipment)) } as Prisma.InputJsonValue }],
       skipDuplicates: true,
     });
     if (r.count && !skip) wake();
   }
 }
 
-function linkCard(cardId: string, up: boolean, title: string, text: string): Obj {
-  return { cardsV2: [{ cardId, card: { header: { title: "Sputter Controller", subtitle: "Status Notification" },
+/** 장비 연결 카드 머리 — 인라인은 자기 이름(챔버K v1 머리 문구를 쓰지 않는다), 나머지는 예전 그대로 */
+const headOf = (equipment: string) => (isInline(equipment) ? { title: INLINE_NAME, subtitle: "장비 알림" } : { title: "Sputter Controller", subtitle: "Status Notification" });
+
+function linkCard(cardId: string, up: boolean, title: string, text: string, header = headOf("")): Obj {
+  return { cardsV2: [{ cardId, card: { header,
     sections: [{ widgets: [{ textParagraph: { text: `<b>${up ? "✅" : "❌"} ${title}</b>` } }, { textParagraph: { text } }] }] } }] };
 }
 

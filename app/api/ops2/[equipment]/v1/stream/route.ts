@@ -4,6 +4,7 @@ import { ops2Db } from "@/lib/ops2/db";
 import { deviceBundle, enabledDevice } from "@/lib/ops2/browser";
 import { isCh12 } from "@/lib/ops2/ch12/ids";
 import { FIRST_CONTEXTS, MAIN_PER_CHAMBER, mainKindsOf, mainWhere, mergeFirstEvents } from "@/lib/ops2/ch12/firstEvents";
+import { INLINE_FIRST_CONTEXTS, isInline } from "@/lib/ops2/inline/ids";
 import {
   eventEnvelope, sseEnvelope, subscribeBrowser, unsubscribeBrowser, type BrowserSub, type WireEnvelope,
 } from "@/lib/ops2/hub";
@@ -92,13 +93,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ equi
 
       void (async () => {
         try {
-          const ch12 = isCh12(equipment);
+          // 챔버12·인라인은 챔버(구역)별 기본 보기 줄을 더 읽는다(인라인 구역 ll·pc·auto·shared — 챔버12 와 같은 규칙)
+          const ctxs: readonly string[] = isCh12(equipment) ? FIRST_CONTEXTS : isInline(equipment) ? INLINE_FIRST_CONTEXTS : [];
+          const ch12 = ctxs.length > 0;
           const kinds = ch12 ? mainKindsOf(await deviceBundle(device.webSchemaHash)) : [];
           const now = Date.now();
           const [state, recent, ...mains] = await Promise.all([
             ops2Db.ops2State.findUnique({ where: { equipment } }),
             ops2Db.ops2Event.findMany({ where: { equipment }, orderBy: [{ ts: "desc" }, { seq: "desc" }], take: RECENT_EVENTS }),
-            ...(ch12 ? FIRST_CONTEXTS.map((c) => ops2Db.ops2Event.findMany({
+            ...(ch12 ? ctxs.map((c) => ops2Db.ops2Event.findMany({
               where: mainWhere(equipment, c, kinds, now), orderBy: [{ ts: "desc" }, { seq: "desc" }], take: MAIN_PER_CHAMBER })) : []),
           ]);
           const events = ch12 ? mergeFirstEvents(recent, mains) : recent.reverse();       // 챔버K 는 예전 그대로
