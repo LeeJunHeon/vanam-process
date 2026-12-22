@@ -61,10 +61,12 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         rec.values[0] = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
         rec.values[24] = ["RUN", "RUN", "END"] + ["STOP"] * 7
         cmd("recipe", "RECIPE_WRITE", {"name": "ui", "recipe": rec.to_json()})
-        with s.sim.lock:                                     # 래더 알람 FIFO 에 32(Door/V Open Failed) — test_alarm_text 와 같은 길
+        with s.sim.lock:                                     # 래더 알람 FIFO 에 32(Door/V Open Failed) = 최근 알람 — test_alarm_text 와 같은 길
             s.sim.mem.set("D", 12000, 1)
             s.sim.mem.set("D", 12001, 32)
-        assert wait(lambda: (h.last_state["data"].get("alarms") or []) and (h.last_state["data"].get("plcRecipe") or {}).get("items", [{}])[0].get("steps") == rec.values[0], 10)
+            s.sim.mem.set_bit("P", 11, 2, False)             # P00112 → M05039(P/C 온도 조절기 #3) 0 = 지금 알람(비트)
+        assert wait(lambda: (h.last_state["data"].get("alarms") or []) and (h.last_state["data"].get("recentAlarms") or [])
+                    and (h.last_state["data"].get("plcRecipe") or {}).get("items", [{}])[0].get("steps") == rec.values[0], 10)
         out["rec_written"] = rec.to_json()
         out["bundle"] = WS.bundle()
         out["state"] = h.last_state
@@ -98,7 +100,9 @@ if (!existsSync(join(repo, "v2", "inline", "system.py"))) {
   console.log(`장비 저장소가 없음: ${repo} (--repo 또는 INLINE_REPO) — 화면 확인을 못 함`);
   process.exit(2);
 }
-const py = (code, input) => execFileSync("python3", ["-c", code], {
+// 파이썬 — 환경변수 PYTHON, 없으면 윈도우는 python·그 밖은 python3
+const PYEXE = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
+const py = (code, input) => execFileSync(PYEXE, ["-c", code], {
   cwd: repo, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, input, env: { ...process.env, PYTHONPATH: repo, PYTHONIOENCODING: "utf-8" },
 });
 const fx = JSON.parse(py(PY));
@@ -129,6 +133,7 @@ await esbuild.build({
       export * as M from "./components/ops2/inline/model";
       export * as RC from "./lib/ops2/inline/recipe";
       export * as CC from "./lib/ops2/inline/chatCards";
+      export * as PM from "./lib/ops2/perm";
       export { Chk2ModeContext } from "./components/ops2/chk/mode";
       export { ctl } from ${JSON.stringify(fakeHooks)};`,
   },
@@ -149,7 +154,18 @@ const R = [];
 const check = (name, cond, got) => R.push({ name, ok: !!cond, got });
 
 // 페이지 전체 — useChk2 가짜 값
-const KINDS = (bundle.commands ?? []).map((c) => c.kind);
+// 명령 목록은 서버 permsOf 와 같은 순수 함수(perm.commandKindsFor)로 — 담당자(operator) 권한
+const PM = U.PM;
+const KINDS = PM.commandKindsFor({ role: "staff", employeeId: 7 }, "INLINE-SIM", bundle, ["INLINE"]);
+{
+  const all = (bundle.commands ?? []).filter((c) => (c.sources ?? []).includes("web") && !PM.CONFIG_KINDS.includes(c.kind)).map((c) => c.kind);
+  const admin = PM.commandKindsFor({ role: "admin", employeeId: 1 }, "INLINE-SIM", bundle, []);
+  const staff = PM.commandKindsFor({ role: "staff", employeeId: 9 }, "INLINE-SIM", bundle, ["CHK2"]);
+  check("perm:kinds — 관리자 = 전부, 담당자 = CONFIG_SET 뺀 전부, 일반 직원 = 0(서버와 같은 함수)",
+    admin.length === all.length && admin.includes("CONFIG_SET") && KINDS.length === all.length - 1 && !KINDS.includes("CONFIG_SET") && staff.length === 0
+      && (bundle.commands ?? []).every((c) => c.role === "operator" || c.role === "admin"),
+    { all: all.length, admin: admin.length, operator: KINDS.length, staff: staff.length });
+}
 const nowIso = new Date().toISOString();
 const helloOf = (o = {}) => ({ equipment: "INLINE-SIM", instance: "i1", runMode: "sim", writesAllowed: true, webSchemaHash: "h", version: "t", commandKinds: KINDS,
   web: { online: true, hasSchema: true, lastSeenAt: nowIso, clockSkewMs: 0, perms: { canOperate: true, isAdmin: false, kinds: KINDS }, label: null }, ...o });
@@ -190,8 +206,21 @@ check("cmd:bench-lock — bench(읽기 전용)는 장비가 ABORT·버저 정지
         cmds.length > 20 && cmds.every(([, dis]) => dis) && buttonList(op).filter(([x]) => x === "쓰기").every(([, dis]) => dis)
         && cmds.every(([, , a]) => /title="[^"]+"/.test(a)), cmds.filter(([, dis]) => !dis).slice(0, 5));
   check("ui:readonly-local — 노트북 화면도 같은 띠", textOf(page(d, "local")).includes(M.READ_ONLY_TEXT), null);
-  check("ui:hmi-drawn — HMI 탭은 묶음 hmiLayout 칸 수만큼 그림", (hmi.match(/data-hmi-item=/g) ?? []).length === bundle.hmiLayout.items.filter((i) => i.t !== "text").length,
-        (hmi.match(/data-hmi-item=/g) ?? []).length);
+  // HMI(새 계통도): 장치 칸·운전 버튼(예전 순서)·SYSTEM INTERLOCK 6·SYSTEM ALARM 17·상태 두 줄·그 밖의 장치 5, bench 면 운전 버튼 모두 막힘
+  const nodes = [...hmi.matchAll(/data-hmi-node="([^"]+)"/g)].map((m) => m[1]);
+  const want = ["Door/V", "Gate/V", "LD 컨베이어", "LL 컨베이어", "PC 컨베이어", "Ar-3 MFC", "Ar-3/V", "L.C PIRANI", "PIRANI", "BARATRON", "CCG", "L.R/V", "L.S/V",
+    "Rotary", "L.L PIRANI", "L.Soft V/V", "L.Vent/V", "T/V", "M/V", "TMP", "F/V", "R/V", "Vent/V", "C.L PIRANI", "Ar-1/V", "Ar-1 MFC", "Ar-2/V", "Ar-2 MFC",
+    "O2/V", "O2 MFC", "C.GM/V"];
+  const ops = [...hmi.matchAll(/<button([^>]*)data-inline-op="([^"]+)"/g)].map((m) => [m[2], /\sdisabled=""/.test(m[1])]);
+  const others = [...hmi.matchAll(/data-inline-other="([^"]+)"/g)].map((m) => m[1]);
+  check("ui:hmi-drawn — HMI 계통도 장치 칸 전부·트레이 센서 8·운전 버튼 14(예전 순서)·SYSTEM INTERLOCK 6·SYSTEM ALARM 17·온도 조절기 7·상태 두 줄",
+    want.every((w) => nodes.includes(w)) && (hmi.match(/data-hmi-sensor=/g) ?? []).length === 8
+      && ops.map(([k]) => k).join(",") === "ll.pumping,pc.pumping,ll.vent,pc.vent,ll.process,pc.process,ll.abort,pc.abort,xfer.ld_ll,xfer.ll_pc,xfer.pc_ll,xfer.ll_ld,auto.system_abort,auto.full"
+      && (hmi.match(/data-inline-alarm-bit=/g) ?? []).length === 17 && (hmi.match(/data-inline-tc-bit=/g) ?? []).length === 7 && /data-inline-sys-interlock/.test(hmi) && /data-inline-status-lines/.test(hmi),
+    { missing: want.filter((w) => !nodes.includes(w)), ops: ops.map(([k]) => k) });
+  check("ui:hmi-other — Ar-1/Out·Ar-2/Out·O2/Out·Ar/Out·L.GM/V 는 계통도 밖 '그 밖의 장치' 목록", others.join(",") === "pc.ar1_out,pc.ar2_out,pc.o2_out,ll.ar_out,ll.gm"
+    && !nodes.some((n) => /Out|L\.GM/.test(n)), { others, nodes: nodes.filter((n) => /Out|GM/.test(n)) });
+  check("ui:hmi-readonly — bench: HMI 운전 버튼 모두 막힘(이유 title)", ops.length === 14 && ops.every(([, dis]) => dis), ops.filter(([, d]) => !d));
 }
 {
   const old = new Date(Date.now() - 30_000).toISOString();
@@ -222,8 +251,9 @@ check("cmd:bench-lock — bench(읽기 전용)는 장비가 ABORT·버저 정지
   const pend = (bundle.plcTags ?? []).filter((x) => !x.confirmed);
   check("ui:unconfirmed — 미확정 태그에 '미확정' 표시와 설명(태그 note)", pend.length > 0 && html.includes("data-inline-pending") && t.includes("미확정")
         && /title="미확정 — [^"]+"/.test(html), pend.length);
-  check("ui:alarm — 활성 알람 문구(번호·장비 알람 글)", html.includes("data-inline-alarms") && t.includes("[32]") && /Door\/V Open Failed/.test(t),
-        st.alarms);
+  check("ui:alarm — 지금 알람(PLC 알람 비트)과 최근 알람(FIFO 번호·확인 전)을 따로", html.includes("data-inline-alarms") && t.includes("P/C 온도 조절기 알람 #3")
+        && html.includes("data-inline-recent-alarms") && t.includes("[32]") && /Door\/V Open Failed/.test(t) && t.includes("확인 전")
+        && (st.alarms ?? []).length === 1, { alarms: st.alarms, recent: st.recentAlarms });
   const rej = fx.feed.find((e) => e.type === "cmd_result" && e.data.status === "rejected" && e.data.reasonCode === "BAD_ARGS");
   const label = M.reasonText(bundle, "BAD_ARGS");
   check("ui:reject-reason — 거부 사유 글은 묶음 reasons 표(코드 그대로가 아님)", !!rej && label && label !== "BAD_ARGS"
@@ -308,6 +338,12 @@ check("chat:alarm-event — 가짜 PLC 알람 사건(PLC_ALARM, context.no 32)�
   check("chat:cards — 공정 시작·끝·알람·PLC 끊김 카드, 머리 'In-Line Sputter', 챔버K 문구(Sputter Controller·Status Notification) 없음",
         items.map((i) => i.kind).join() === "run_start,run_end,alert,plc_link" && all.includes("In-Line Sputter") && items[2].key === "alarm|32"
         && !/Sputter Controller|Status Notification|챔버K|CH1|CH2/.test(all), items.map((i) => [i.kind, i.title]));
+  // 오류로 끝난 공정 — 장비 summary.errorText(마지막 PLC 알람 글)가 카드에 '알람' 칸으로, 정상 끝에는 없음
+  const errEnv = [{ id: "e5", ts, type: "run_end", data: { runId: "r1", chamber: "pc", result: "error", reasonCode: "PLC_ALARM",
+    summary: { name: "P/C PROCESS", errorText: "[223] PC. Auto Sub Process Throttle/V Pressure Mode On Failed Over Time" } } }];
+  const errCard = JSON.stringify(U.CC.buildInlineItems(errEnv, { reason: () => "장비 사유", zone: (z) => z, equipment: "x" }, runs, (d) => String(d)));
+  check("chat:run-end-alarm — 오류로 끝난 공정 카드에 알람 글([223] …), 정상 끝 카드에는 '알람' 칸 없음",
+        errCard.includes("[223] PC. Auto Sub Process") && errCard.includes('"topLabel":"알람"') && !all.includes('"topLabel":"알람"'), errCard.slice(0, 300));
 }
 const fakeDb = join(cache, "fake-db.mjs");
 writeFileSync(fakeDb, `
@@ -366,6 +402,47 @@ const K = await import(`${pathToFileURL(chatOut).href}?t=${Date.now()}`);
   check("chat:enqueue — sim 은 보내지 않음(모드)·주소 없으면 보내지 않음·prod 는 queued·같은 알람 10 분 안 반복은 skipped",
         simRow.status === "skipped" && /모드 sim/.test(simRow.lastError) && noAddr.status === "skipped" && noAddr.lastError === "주소 없음"
         && rows[0]?.[0] === "queued" && rows[1]?.[0] === "skipped" && /반복/.test(rows[1]?.[1] ?? ""), { simRow: simRow.lastError, noAddr: noAddr.lastError, rows });
+}
+
+// ───────────── 4) HMI 겹침 — 진짜 브라우저(설치된 Chrome·Edge, 머리 없이)에서 글자·그림 상자를 재어 본다 ─────────────
+// 글자↔글자, 글자↔그림(data-shape)이 1 px² 넘게 겹치면 틀림. 같은 칸(data-box) 안의 글과 그 칸 그림은 칸의 것이라 뺀다.
+// 브라우저가 없으면(리눅스 CI 등) 건너뛴다고 적고 틀림으로 세지 않는다. CHROME 환경변수로 경로를 줄 수 있다.
+{
+  const cands = [process.env.CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+    "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].filter(Boolean);
+  const exe = cands.find((p) => existsSync(p));
+  const svgOf = (html) => (html.match(/<svg[^>]*data-inline-hmi=""[\s\S]*?<\/svg>/) ?? [""])[0];
+  const live = render(U.InlineHmi, { bundle, st, lock: () => null, onAsk: () => {} });
+  const svg = svgOf(live);
+  if (!exe) {
+    console.log("  (건너뜀) hmi:overlap — Chrome·Edge 를 찾지 못함(CHROME 환경변수로 경로를 주면 잰다)");
+  } else if (!svg) {
+    check("hmi:overlap — 계통도 SVG 를 찾음", false, live.slice(0, 300));
+  } else {
+    const measure = `(() => {
+      const vis = (el) => { const r = el.getBoundingClientRect(); return (r.width > 0 || r.height > 0) ? r : null; };
+      const T = [...document.querySelectorAll('svg [data-hmi-text]')].map((el) => ({ el, r: vis(el), box: el.closest('[data-box]') })).filter((x) => x.r);
+      const S = [...document.querySelectorAll('svg [data-shape]')].map((el) => ({ el, r: vis(el), box: el.closest('[data-box]') })).filter((x) => x.r);
+      const ov = (a, b) => { const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); return w < 0 || h < 0 ? 0 : Math.max(w, 1) * Math.max(h, 1); };
+      const bad = [];
+      for (let i = 0; i < T.length; i++) for (let j = i + 1; j < T.length; j++) { const a = ov(T[i].r, T[j].r); if (a > 1) bad.push(['글/글', T[i].el.textContent, T[j].el.textContent, Math.round(a)]); }
+      for (const t of T) for (const g of S) { if (t.box && t.box === g.box) continue; const a = ov(t.r, g.r); if (a > 1) bad.push(['글/그림', t.el.textContent, g.el.getAttribute('data-shape'), Math.round(a)]); }
+      document.getElementById('out').textContent = JSON.stringify({ texts: T.length, shapes: S.length, bad });
+    })()`;
+    const res = {};
+    for (const w of [1600, 760]) {          // 넓은 화면(계통도 칸 약 790 px)·좁은 화면(최소 폭 720 px 그대로, 칸만 스크롤)
+      const f = join(cache, `hmi-overlap-${w}.html`);
+      const col = w === 1600 ? 793 : 720;
+      writeFileSync(f, `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;font-family:Pretendard,"Malgun Gothic","Apple SD Gothic Neo",sans-serif}</style></head>`
+        + `<body><div style="width:${col}px">${svg.replace(/className=/g, "class=")}</div><pre id="out"></pre><script>${measure}</script></body></html>`);
+      const out = execFileSync(exe, ["--headless=new", "--disable-gpu", "--no-sandbox", `--window-size=${w},1000`, "--virtual-time-budget=3000", "--dump-dom", pathToFileURL(f).href],
+        { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 60_000, stdio: ["ignore", "pipe", "ignore"] });
+      const m = out.match(/<pre id="out">([\s\S]*?)<\/pre>/);
+      res[w] = m ? JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")) : { error: out.slice(0, 200) };
+    }
+    check(`hmi:overlap — 진짜 브라우저(${exe.split(/[\\/]/).pop()})에서 계통도 글↔글·글↔그림 겹침 0(폭 793·720 px)`,
+          [1600, 760].every((w) => res[w].bad?.length === 0 && res[w].texts > 60 && res[w].shapes > 60), res);
+  }
 }
 
 // ───────────── 결과 ─────────────
