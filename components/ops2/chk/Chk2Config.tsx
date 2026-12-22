@@ -224,6 +224,8 @@ export default function Chk2Config({ equipment, bundle, st, perms, connected, re
     const order = (bundle?.paramGroups ?? []).map((g) => g.key).filter((k) => have.includes(k));
     return [...order, ...have.filter((g) => !order.includes(g))];
   }, [params, bundle]);
+  // 고른 묶음이 이 장비에 없으면(기본 "process" — 인라인 스퍼터에는 없음) 첫 묶음. 있으면 그대로(챔버K·챔버12 는 "process" 가 있어 바뀌지 않음)
+  const curGroup = groups.includes(group) ? group : groups[0] ?? group;
   const nowVal = (p: ParamDef) => (ov?.current ? ov.current[p.key] : p.current);
   const changed = Object.keys(edits).filter((k) => {
     const p = params.find((x) => x.key === k);
@@ -268,7 +270,7 @@ export default function Chk2Config({ equipment, bundle, st, perms, connected, re
       const t = q.trim().toLowerCase();
       return p.key.toLowerCase().includes(t) || (p.label ?? "").toLowerCase().includes(t);
     }
-    return (p.group ?? "기타") === group;
+    return (p.group ?? "기타") === curGroup;
   });
   const rules = (bundle?.crossRules ?? []).filter((r) => r.keys.some((k) => changed.includes(k)));
 
@@ -400,7 +402,7 @@ export default function Chk2Config({ equipment, bundle, st, perms, connected, re
             <>
               <div className={`flex flex-wrap items-center gap-2 ${FS.small}`}>
                 {!onlyKeys && (<>
-                <select value={group} onChange={(e) => { setGroup(e.target.value); setQ(""); setOnlyChanged(false); }}
+                <select value={curGroup} onChange={(e) => { setGroup(e.target.value); setQ(""); setOnlyChanged(false); }}
                   className="rounded-md border border-[#D9DDE3] px-1 py-0.5">
                   {groups.map((g) => (
                     <option key={g} value={g}>
@@ -424,7 +426,7 @@ export default function Chk2Config({ equipment, bundle, st, perms, connected, re
                   )}
                 </span>
               </div>
-              {!onlyChanged && !q.trim() && /^comm(_|$)/.test(group) && (
+              {!onlyChanged && !q.trim() && /^comm(_|$)/.test(curGroup) && (
                 <p className={`flex items-start gap-1.5 rounded-lg bg-[#EEF3FF] px-2 py-1.5 ${FS.small} text-[#1D4ED8]`}>
                   <Info size={14} className="mt-px shrink-0" aria-hidden />
                   여기 값은 노트북 쪽 설정입니다. 장비 쪽도 같은 값이어야 하고, 프로그램을 다시 켜야 적용됩니다.

@@ -10,7 +10,7 @@ import { useChk2 } from "../chk/useChk2";
 import { connOf, connParts } from "@/lib/ops2/chk/conn";
 import { deviceChoiceOf } from "@/lib/ops2/display";
 import { INLINE_NAME } from "@/lib/ops2/inline/ids";
-import { asInline, writeLockOf, zoneLabel, type InlineState } from "./model";
+import { alarmLines, asInline, writeLockOf, zoneLabel, type InlineState } from "./model";
 
 export type DashState = "가동" | "대기" | "경고" | "오류" | "미연결";
 export type InlineReport = { state: DashState; online: boolean; alarms: string[] };
@@ -50,7 +50,7 @@ export function InlineBox({ id, onOpen, onReport }: { id: string; onOpen?: () =>
   const age = state ? now + d.offsetMs - (Date.parse(state.ts) - skew) : null;
   const online = age !== null && age <= LOST_MS;
   const busy = online ? Object.entries(st?.chambers ?? {}).filter(([, z]) => (z.procState ?? "IDLE") !== "IDLE").map(([k]) => k) : [];
-  const alarms = online ? (st?.alarms ?? []).map((a) => `${a.no !== undefined ? `[${a.no}] ` : ""}${a.text ?? a.code ?? "알람"}`) : [];
+  const alarms = online ? alarmLines(st).map((a) => a.text) : [];        // 지금 알람(PLC 알람 비트)만 — 최근 알람 기록은 세지 않는다
   const s: DashState = !online ? "미연결" : alarms.length ? "오류" : busy.length ? "가동" : "대기";
   const ro = online && !!writeLockOf(st, d.hello?.writesAllowed, bundle);
   const sig = JSON.stringify([s, online, alarms]);

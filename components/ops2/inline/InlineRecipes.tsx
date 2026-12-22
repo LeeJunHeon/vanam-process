@@ -15,7 +15,7 @@ import {
   writeRcp, type InlineRow,
 } from "@/lib/ops2/inline/recipe";
 import { Pending } from "./InlineStatus";
-import type { ITag, InlineBundle, InlineState } from "./model";
+import { busySequence, type ITag, type InlineBundle, type InlineState } from "./model";
 
 type Recipes = ReturnType<typeof useRecipes>;
 type Lock = (kind: string, key?: string) => string | null;
@@ -32,7 +32,9 @@ export default function InlineRecipes({ bundle, st, recipes, lock, onAsk, notify
   const [draft, setDraft] = useState<Draft | null>(start);
   const [dirty, setDirtyState] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [askName, setAskName] = useState<{ mode: "rename" | "copy" | "new"; text: string } | null>(null);
+  // new = 빈 표로 새 레시피, saveas = 아직 저장 안 한 편집(.rcp·PLC 값)을 새 이름으로 저장
+  const [askName, setAskName] = useState<{ mode: "rename" | "copy" | "new" | "saveas"; text: string } | null>(null);
+  const [askDiscard, setAskDiscard] = useState<{ what: string; run: () => void } | null>(null);
   const [askDel, setAskDel] = useState(false);
   const [openTo, setOpenTo] = useState<string | null>(null);
   const [compare, setCompare] = useState(true);
@@ -50,6 +52,8 @@ export default function InlineRecipes({ bundle, st, recipes, lock, onAsk, notify
     setDirty(false);
   };
   const tryOpen = (id: string) => (dirty ? setOpenTo(id) : void open(id));
+  /** 저장 안 한 변경이 있으면 버릴지 먼저 묻는다(새로·PLC 값으로·.rcp) */
+  const guard = (what: string, run: () => void) => (dirty ? setAskDiscard({ what, run }) : run());
 
   if (!env) return <Card><Empty>장비 정보(레시피 정의)를 받는 중입니다.</Empty></Card>;
   const check = draft ? checkInlineRows(draft.rows, env) : null;
@@ -116,7 +120,9 @@ export default function InlineRecipes({ bundle, st, recipes, lock, onAsk, notify
     }
   };
 
-  const writeLock = lock("RECIPE_WRITE");
+  // 공정 중(L/L·P/C PROCESS·FULL AUTO)에는 장비가 BUSY 로 거부한다 — 미리 잠그고 이유를 보인다
+  const busySeq = busySequence(bundle, st?.snapshot);
+  const writeLock = lock("RECIPE_WRITE") ?? (busySeq ? `공정 중(${busySeq}) — 공정이 끝난 뒤 쓸 수 있습니다` : null);
   const writePlc = () => {
     if (!draft) return;
     onAsk({ kind: "RECIPE_WRITE", label: "레시피 PLC 쓰기", detail: draft.name, args: { name: draft.name, recipe: deviceRecipe(draft.name, draft.rows) },
@@ -129,12 +135,12 @@ export default function InlineRecipes({ bundle, st, recipes, lock, onAsk, notify
     <div className="grid grid-cols-1 gap-3 xl:grid-cols-[280px_minmax(0,1fr)]">
       <Card tight title="레시피" right={canEdit ? undefined : <span className={`${FS.small} text-[#5B6470]`}>보기만</span>}>
         <div className="mb-2 flex flex-wrap gap-1.5">
-          <Btn size="sm" disabled={!canEdit} title={canEdit ? undefined : "레시피 저장은 장비 담당자·관리자만"} onClick={() => setAskName({ mode: "new", text: "" })}><FilePlus2 size={13} />새로</Btn>
+          <Btn size="sm" disabled={!canEdit} title={canEdit ? undefined : "레시피 저장은 장비 담당자·관리자만"} onClick={() => guard("새 레시피", () => setAskName({ mode: "new", text: "" }))}><FilePlus2 size={13} />새로</Btn>
           <Btn size="sm" disabled={!plcItems} title={plcItems ? "PLC 에 있는 값으로 새 레시피(저장 전)" : "PLC 값이 없음(연결·PLC 확인)"}
-            onClick={() => { const rows = rowsFromPlc(plcItems, env); if (rows) { setDraft({ id: null, name: "PLC 값", rows, updatedAt: null, texts: {} }); setDirty(true); } }}>
+            onClick={() => guard("PLC 값으로 새 편집", () => { const rows = rowsFromPlc(plcItems, env); if (rows) { setDraft({ id: null, name: "PLC 값", rows, updatedAt: null, texts: {} }); setDirty(true); } })}>
             <Cpu size={13} />PLC 값으로
           </Btn>
-          <Btn size="sm" onClick={() => fileRef.current?.click()}><Upload size={13} />.rcp</Btn>
+          <Btn size="sm" onClick={() => guard(".rcp 가져오기", () => fileRef.current?.click())}><Upload size={13} />.rcp</Btn>
           <input ref={fileRef} type="file" accept=".rcp" className="hidden" aria-label=".rcp 파일 고르기"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importRcp(f); }} />
         </div>
@@ -164,13 +170,15 @@ export default function InlineRecipes({ bundle, st, recipes, lock, onAsk, notify
         {!draft ? <p className={`${FS.body} text-[#5B6470]`}>왼쪽에서 레시피를 고르거나 새로 만드세요.</p> : (
           <div className="space-y-2">
             <div className="flex flex-wrap gap-1.5">
-              <Btn size="sm" kind="primary" disabled={!canEdit || busy || (!dirty && !!draft.id)} onClick={() => (draft.id ? void save("save", draft.name) : setAskName({ mode: "new", text: draft.name }))}><Save size={13} />저장</Btn>
+              <Btn size="sm" kind="primary" disabled={!canEdit || busy || (!dirty && !!draft.id)} onClick={() => (draft.id ? void save("save", draft.name) : setAskName({ mode: "saveas", text: draft.name }))}><Save size={13} />저장</Btn>
               <Btn size="sm" disabled={!canEdit || !draft.id || busy} onClick={() => setAskName({ mode: "rename", text: draft.name })}><Pencil size={13} />이름 바꾸기</Btn>
               <Btn size="sm" disabled={!canEdit || busy} onClick={() => setAskName({ mode: "copy", text: `${draft.name} 복사` })}><Copy size={13} />복사</Btn>
               <Btn size="sm" kind="danger" disabled={!canEdit || !draft.id || busy} onClick={() => setAskDel(true)}><Trash2 size={13} />지우기</Btn>
               <Btn size="sm" onClick={exportRcp}><Download size={13} />.rcp 내보내기</Btn>
               <Btn size="sm" kind="primary" lock={writeLock} disabled={!!check?.errors.length} title={check?.errors.length ? "검사 오류를 고친 뒤 쓸 수 있습니다" : undefined} onClick={writePlc}>PLC 에 쓰기</Btn>
             </div>
+            {busySeq && <p className={`${FS.small} font-semibold text-[#B54708]`} data-inline-recipe-busy="">PLC 에 쓰기 잠김 — 공정 중({busySeq}). 공정이 끝난 뒤 쓸 수 있습니다.</p>}
+            {st?.recipePartial && <Issue level="alarm">PLC 레시피가 일부만 바뀜 — 다시 PLC 에 써서 전부 맞추세요.</Issue>}
             {check && check.errors.length > 0 && <Issue level="warn">검사 오류 {check.errors.length}개 — {check.errors[0]}</Issue>}
             {compare && (diff === null ? <p className={`${FS.small} text-[#8A929D]`}>비교할 PLC 값이 없습니다(연결·PLC 값 확인).</p>
               : <p className={`${FS.small} text-[#5B6470]`} data-inline-diff={diff.size}>PLC 값과 다른 칸 {diff.size}개(파란 테두리 — 마우스를 올리면 PLC 값)</p>)}
@@ -203,14 +211,15 @@ export default function InlineRecipes({ bundle, st, recipes, lock, onAsk, notify
                           <td key={s} className="px-0.5 py-0.5">
                             {it.enum ? (
                               <select value={String(v ?? "")} disabled={!canEdit} onChange={(e) => setCell(it.no, s + 1, e.target.value)} aria-label={`${it.name} 단계 ${s + 1}`}
-                                title={dif ? `PLC 값 ${cellText(plcV)}` : err ?? undefined} data-cell={k} data-diff={dif ? "1" : undefined}
+                                title={[err ? `오류: ${err}` : "", dif ? `PLC 값 ${cellText(plcV)}` : ""].filter(Boolean).join(" · ") || undefined}
+                                data-cell={k} data-diff={dif ? "1" : undefined} data-err={err ? "1" : undefined}
                                 className={`h-8 w-full rounded-[6px] border px-1 ${cls}`}>
                                 {it.enum.map((o) => <option key={o} value={o}>{o}</option>)}
                                 {!it.enum.includes(String(v ?? "")) && <option value={String(v ?? "")}>{String(v ?? "")}</option>}
                               </select>
                             ) : (
                               <input value={text} disabled={!canEdit || !it.used} inputMode="decimal" onChange={(e) => setCell(it.no, s + 1, e.target.value)}
-                                aria-label={`${it.name} 단계 ${s + 1}`} title={dif ? `PLC 값 ${cellText(plcV)}` : err ?? undefined}
+                                aria-label={`${it.name} 단계 ${s + 1}`} title={[err ? `오류: ${err}` : "", dif ? `PLC 값 ${cellText(plcV)}` : ""].filter(Boolean).join(" · ") || undefined}
                                 data-cell={k} data-diff={dif ? "1" : undefined} data-err={err ? "1" : undefined}
                                 className={`h-8 w-full min-w-[3.5rem] rounded-[6px] border px-1 text-right tabular-nums ${cls}`} />
                             )}
@@ -227,7 +236,7 @@ export default function InlineRecipes({ bundle, st, recipes, lock, onAsk, notify
       </Card>
       <Float>
         {askName && (
-          <SimpleConfirm title={askName.mode === "rename" ? "이름 바꾸기" : askName.mode === "copy" ? "복사" : "새 레시피"} ok={askName.mode === "rename" ? "바꾸기" : "저장"}
+          <SimpleConfirm title={askName.mode === "rename" ? "이름 바꾸기" : askName.mode === "copy" ? "복사" : askName.mode === "saveas" ? "새 이름으로 저장" : "새 레시피(빈 표)"} ok={askName.mode === "rename" ? "바꾸기" : "저장"}
             text={<input autoFocus value={askName.text} onChange={(e) => setAskName({ ...askName, text: e.target.value })} aria-label="레시피 이름"
               className={`h-10 w-full rounded-[8px] border border-[#D9DDE3] bg-white px-2 ${FS.body}`} />}
             onCancel={() => setAskName(null)}
@@ -238,9 +247,12 @@ export default function InlineRecipes({ bundle, st, recipes, lock, onAsk, notify
               setAskName(null);
               if (m === "rename") void save("rename", n);
               else if (m === "copy") void save("copy", n);
-              else void save("new", n, draft && !draft.id ? draft.rows : blankRows(env));
+              else if (m === "saveas") void save("new", n, draft?.rows ?? blankRows(env));
+              else void save("new", n, blankRows(env));                   // 새로 = 늘 빈 표
             }} />
         )}
+        {askDiscard && <SimpleConfirm title="저장하지 않음" ok="버리고 계속" danger text={`저장하지 않은 변경이 있습니다. 버리고 ${askDiscard.what}을(를) 할까요?`}
+          onCancel={() => setAskDiscard(null)} onOk={() => { const r = askDiscard.run; setAskDiscard(null); setDirty(false); r(); }} />}
         {askDel && draft && <SimpleConfirm title="레시피 지우기" ok="지우기" danger text={`'${draft.name}' 을(를) 지울까요? 되돌릴 수 없습니다.`} onCancel={() => setAskDel(false)} onOk={() => void del()} />}
         {openTo && <SimpleConfirm title="저장하지 않음" ok="버리고 열기" danger text="저장하지 않은 변경이 있습니다. 버리고 다른 레시피를 열까요?"
           onCancel={() => setOpenTo(null)} onOk={() => { const id = openTo; setOpenTo(null); setDirty(false); void open(id); }} />}

@@ -28,7 +28,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ equi
     select: {
       runId: true, name: true, recipeName: true, startedBy: true, stepNo: true, startedAt: true, endedAt: true,
       result: true, reasonCode: true, chamber: true, owner: true, recipeRev: true,
+      ...(isInline(equipment) ? { summary: true } : {}),
     },
   });
-  return NextResponse.json({ runs });
+  if (!isInline(equipment)) return NextResponse.json({ runs });
+  // 인라인: 요약 전체 대신 화면에 쓰는 것만(실패 알람 글·알람 번호·스캔) — 챔버K·챔버12 응답은 그대로
+  return NextResponse.json({
+    runs: runs.map(({ summary, ...r }) => {
+      const s = summary && typeof summary === "object" && !Array.isArray(summary) ? (summary as Record<string, unknown>) : {};
+      return { ...r, errorText: typeof s.errorText === "string" ? s.errorText : null, alarms: Array.isArray(s.alarms) ? s.alarms : [],
+        scanCount: typeof s.scanCount === "number" ? s.scanCount : null, scanSet: typeof s.scanSet === "number" ? s.scanSet : null };
+    }),
+  });
 }

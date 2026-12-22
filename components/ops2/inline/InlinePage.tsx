@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { AlertTriangle, Cloud, CloudOff, Code2, Laptop, Lock, LogIn, WifiOff } from "lucide-react";
 import Chk2Config from "../chk/Chk2Config";
 import Chk2Trend, { type TrendDef } from "../chk/Chk2Trend";
-import { CommandLog, EventFeed, RunList } from "../chk/Chk2Logs";
+import { CommandLog, EventFeed } from "../chk/Chk2Logs";
 import { FS, Card, Chip, ConfirmDialog, InfoBand, Issue, Notices, SimpleConfirm, Tabs, TipLayer, type Ask, type Notice } from "../chk/kit";
 import { Float } from "../chk/Float";
 import { ConnLabel } from "../chk/Chk2Status";
@@ -25,9 +25,10 @@ import { deviceChoiceOf } from "@/lib/ops2/display";
 import { fmtKst } from "@/lib/ops2/time";
 import { INLINE_NAME } from "@/lib/ops2/inline/ids";
 import InlineHmi from "./InlineHmi";
+import InlineRuns, { type InlineRunRow } from "./InlineRuns";
 import InlineRecipes from "./InlineRecipes";
 import { InlineOperate, InlineStatus } from "./InlineStatus";
-import { READ_ONLY_TEXT, asInline, lockReason, reasonText, writeLockOf, zoneLabel, type InlineState } from "./model";
+import { READ_ONLY_TEXT, alarmLines, asInline, lockReason, reasonText, writeLockOf, zoneLabel, type InlineState } from "./model";
 
 const STORE_KEY = "vanam-process:inline-device";
 const LATE_MS = 3_000;
@@ -45,12 +46,13 @@ const SEND_ERROR: Record<string, string> = {
 /** 추세 열 — 압력·가스·파워·히터(값·설정) */
 export const TREND_COLS_INLINE = [
   "pc.baratron_mtorr", "pc.tv.pressure_sp", "pc.ar1.pv", "pc.ar1.sp", "pc.ar2.pv", "pc.ar2.sp", "pc.o2.pv", "pc.o2.sp", "ll.ar.pv", "ll.ar.sp",
-  "pc.dc.power", "pc.dc.sp", "ll.rf.forward", "ll.rf.sp", "pc.heater1.pv", "pc.heater1.sp", "ll.heater.pv", "ll.heater.sp",
+  "pc.dc.power", "pc.dc.sp_w", "ll.rf.forward", "ll.rf.sp", "pc.heater1.pv", "pc.heater1.sp", "ll.heater.pv", "ll.heater.sp",
 ] as const;
 const TREND_DEFS: TrendDef[] = [
   { title: "P/C 압력(Baratron)", unit: "mTorr", lines: [["pc.baratron_mtorr", "Baratron", "pc.tv.pressure_sp"]] },
   { title: "가스", unit: "sccm", lines: [["pc.ar1.pv", "Ar-1", "pc.ar1.sp"], ["pc.ar2.pv", "Ar-2", "pc.ar2.sp"], ["pc.o2.pv", "O2", "pc.o2.sp"], ["ll.ar.pv", "L.Ar", "ll.ar.sp"]] },
-  { title: "파워", unit: "W", lines: [["pc.dc.power", "Pulse DC", "pc.dc.sp"], ["ll.rf.forward", "RF(L/L)", "ll.rf.sp"]] },
+  // Pulse DC 목표는 입력 모드 POWER 일 때만(장비 state 파생 값 pc.dc.sp_w — VOLTAGE·CURRENT 모드 설정은 V·A 라 W 그래프에 그리지 않는다)
+  { title: "파워", unit: "W", lines: [["pc.dc.power", "Pulse DC", "pc.dc.sp_w"], ["ll.rf.forward", "RF(L/L)", "ll.rf.sp"]] },
   { title: "히터", unit: "°C", lines: [["pc.heater1.pv", "P/C HEATER 1", "pc.heater1.sp"], ["ll.heater.pv", "L/L HEATER", "ll.heater.sp"]] },
 ];
 
@@ -192,6 +194,14 @@ export function InlineDevice({ equipment, dirtyRef, mode: screen = "web" }: {
   const cancel = useCallback(() => setAsk(null), [setAsk]);
   const notify = useCallback((n: Omit<Notice, "id" | "at">) =>
     setNotices((l) => [{ ...n, id: `${Date.now()}-${Math.random()}`, at: Date.now() }, ...l].slice(0, 4)), [setNotices]);
+  // 눌렀는데 1.5 s 안에 기대한 상태가 안 보임(장비 사건 command/no_effect — CMD_NO_EFFECT) → 주의 알림(초록 '받음'과 따로, 1분 동안·닫으면 사라짐)
+  const [fxClosed, setFxClosed] = useState<Set<string>>(() => new Set());
+  const fxNotices: Notice[] = useMemo(() => d.feed.filter((e) => {
+    const data = e.data as { code?: string };
+    return e.type === "event" && data?.code === "CMD_NO_EFFECT" && !fxClosed.has(e.id) && now + d.offsetMs - Date.parse(e.ts) < 60_000;
+  }).slice(-2).map((e) => ({ id: `fx:${e.id}`, at: Date.parse(e.ts), tone: "warn" as const, title: "명령 뒤 상태 변화 없음",
+    text: String((e.data as { message?: string }).message ?? "") })), [d.feed, fxClosed, now, d.offsetMs]);
+
 
   /** 명령 보내기 — 결과(장비가 돌려준 accepted·rejected)를 알림으로(확인창 '실행' 뒤) */
   const sendCmd = async (kind: string, args: Record<string, unknown>, what: string, key: string = kind) => {
@@ -271,7 +281,10 @@ export function InlineDevice({ equipment, dirtyRef, mode: screen = "web" }: {
           {connected && plcOk && (busyZones.length
             ? busyZones.map((z) => <Chip key={z} tone="dark">{zoneLabel(bundle, z)} {raw?.chambers?.[z]?.procState}</Chip>)
             : <Chip>대기</Chip>)}
-          {(st?.alarms?.length ?? 0) > 0 && <Chip tone="alarm">알람 {st!.alarms!.length}개</Chip>}
+          {alarmLines(st).length > 0 && <Chip tone="alarm">알람 {alarmLines(st).length}개</Chip>}
+          {zones.filter((z) => raw?.chambers?.[z]?.alarmStall).map((z) => (
+            <Chip key={`stall-${z}`} tone="alarm" title={raw?.chambers?.[z]?.alarmStall?.text}>{zoneLabel(bundle, z)} 알람 뒤 {raw?.chambers?.[z]?.alarmStall?.stalled ? "멈춤" : "진행 중"}</Chip>
+          ))}
           <span className="ml-auto flex flex-wrap items-center gap-2">
             {detail && h.version && <span className={`font-mono ${FS.small} text-[#5B6470]`}>{h.version}{h.instance ? ` · 실행 ${h.instance.slice(0, 8)}` : ""}</span>}
             {!d.streamUp && !local && <span className={`flex items-center gap-1 ${FS.small} text-[#5B6470]`}><WifiOff size={12} /> {d.streamEver ? "다시 연결 중…" : "연결 중…"}</span>}
@@ -297,14 +310,15 @@ export function InlineDevice({ equipment, dirtyRef, mode: screen = "web" }: {
         <Issue level="warn"><b>PLC 값 오래됨</b>({plcLink?.q ?? "-"}{typeof plcLink?.age === "number" ? ` · ${plcLink.age.toFixed(1)} s` : ""}). 값은 비웠고 조작이 잠겼습니다.</Issue>
       )}
       <Float>
-        <Notices list={notices} onClose={(id) => setNotices((l) => l.filter((n) => n.id !== id))} />
+        <Notices list={[...fxNotices, ...notices].slice(0, 4)} onClose={(id) => (id.startsWith("fx:")
+          ? setFxClosed((c) => new Set(c).add(id.slice(3))) : setNotices((l) => l.filter((n) => n.id !== id)))} />
       </Float>
 
       <Tabs tabs={shownTabs} value={curTab} onChange={(t) => goTab(t)} right={detailBtn} wrap />
 
       {curTab === "status" && <InlineStatus bundle={bundle} st={st} />}
       {curTab === "run" && <InlineOperate bundle={bundle} st={st} lock={lock} onAsk={setAsk} />}
-      {curTab === "hmi" && <InlineHmi bundle={bundle} st={st} lock={lock} onAsk={setAsk} />}
+      {curTab === "hmi" && <InlineHmi bundle={bundle} st={st} lock={lock} onAsk={setAsk} feed={d.feed} />}
       {curTab === "recipe" && !local && (
         <InlineRecipes bundle={bundle} st={st} recipes={recipes} lock={lock} onAsk={setAsk} notify={notify} dirtyRef={dirtyRef} />
       )}
@@ -315,9 +329,9 @@ export function InlineDevice({ equipment, dirtyRef, mode: screen = "web" }: {
               ...(!local ? [{ key: "commands" as const, label: "조작 기록", title: "웹·노트북에서 보낸 명령과 결과" },
                 { key: "runs" as const, label: "공정 이력", title: "구역별 공정(L/L·P/C·Full Auto)" }] : [])]} />
           {logTab === "events" && <EventFeed bundle={d.bundle} feed={d.feed} fill />}
-          {logTab === "trend" && <Chk2Trend trend={d.trend} equipment={equipment} runId={raw?.runId ?? null} local={local} nowMs={now + d.offsetMs} defs={TREND_DEFS} />}
+          {logTab === "trend" && <Chk2Trend trend={d.trend} equipment={equipment} runId={raw?.runId ?? null} local={local} nowMs={now + d.offsetMs} defs={TREND_DEFS} fitLegend />}
           {!local && logTab === "commands" && <CommandLog bundle={d.bundle} commands={d.commands} plain />}
-          {!local && logTab === "runs" && <RunList bundle={d.bundle} runs={d.runs} plain idInDetail />}
+          {!local && logTab === "runs" && <InlineRuns bundle={bundle} runs={d.runs as unknown as InlineRunRow[]} />}
           {local && <p className={`${FS.small} text-[#5B6470]`}>레시피·설정·공정 이력·조작 기록은 웹 화면에서 봅니다.</p>}
         </div>
       )}

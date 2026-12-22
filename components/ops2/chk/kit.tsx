@@ -330,6 +330,7 @@ export type Ask = {
   stop?: boolean;          // 정지 쪽 — 정지 문구(note), 열리면 실행에 포커스
   note?: string;           // 정지가 하는 일
   red?: boolean;           // 물리 동작(공정·히터 레시피 시작) — 실행 버튼 빨강
+  alarm?: boolean;         // 화면 색 규칙과 상관없이 실행 버튼 빨강(포커스는 옮기지 않음) — 인라인 냉각수 닫기. 챔버K·CH1&2 는 쓰지 않음
   lines?: string[];        // 무엇을 하는지 요약(레시피 이름·행 수·첫 행 가스·파워·시간, 히터 목표)
   plc?: { target: string; want: boolean };   // PLC 버튼 — "전환 중" 표시
   key?: string;            // 결과를 기다리는 동안 막는 단위(없으면 kind — 공정 중 수정은 항목마다)
@@ -374,7 +375,7 @@ export function ConfirmDialog({ ask, onOk, onCancel }: { ask: Ask | null; onOk: 
           <Btn kind="ghost" onClick={onCancel}>취소</Btn>
           <button ref={okRef} onClick={onOk}
             className={`h-10 rounded-[10px] px-4 font-semibold text-white ${FS.body} outline-offset-2 focus:outline-2 focus:outline-[#1D4ED8] ${
-              (chkColors ? isStopLike(ask) : ask.danger || ask.stop || ask.red) ? "bg-[#B42318]" : "bg-[#1D4ED8]"}`}>
+              (ask.alarm || (chkColors ? isStopLike(ask) : ask.danger || ask.stop || ask.red)) ? "bg-[#B42318]" : "bg-[#1D4ED8]"}`}>
             실행
           </button>
         </div>

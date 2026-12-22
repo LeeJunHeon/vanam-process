@@ -70,6 +70,10 @@ export function buildInlineItems(envs: InlineEnv[], L: InlineLabels, runs: Map<s
       const fields: [string, string][] = [["구역", z], ["결과", RESULT[result] ?? (result || "—")]];
       fields.push(["소요", r?.startedAt && r.endedAt ? dur(r.endedAt.getTime() - r.startedAt.getTime()) : "알 수 없음(시작 기록 없음)"]);
       if (code) fields.push([ok ? "사유" : "원인", L.reason(code)]);
+      // 장비 run_end summary.errorText — 오류·중단이면 마지막 PLC 알람 글(기록 탭 공정 이력과 같은 글)
+      const sm = isObj(d.summary) ? d.summary : {};
+      const err = str(sm.errorText);
+      if (!ok && err) fields.push(["알람", err.slice(0, 300)]);
       out.push({ kind: "run_end", msgId: e.id, title: `공정 끝 · ${z} · ${RESULT[result] ?? "끝"}`,
         body: card("inline-run", "공정 끝", `${z} · ${r?.name || "공정"}`, ok ? "✅" : "❌", fields) });
     } else if (e.type === "event" && isInlineAlert(d)) {

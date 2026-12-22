@@ -20,19 +20,31 @@ export type InlineBundle = Bundle & {
   chambers?: { key: string; label: string; process?: string; sequences?: string[]; pressure?: string | null; runIdColumn?: string }[];
   hmiLayout?: { screen?: string; items?: HmiItem[] };
   plcHazardText?: string;
+  statusTexts?: Record<string, Record<string, string>>;
+  systemAlarms?: { key: string; label: string; zeroIsAlarm?: boolean }[];
+  systemInterlocks?: { key: string; label: string }[];
+  dcModeUnits?: Record<string, { unit: string; scale: number; max: number }>;
+  busySequences?: string[];
+  alarmGroups?: Record<string, number[]>;
 };
 export type HmiItem = { t: string; label: string; x: number; y: number; w: number; h: number; show?: string[] | null; write?: string[] | null };
 export type ZoneState = {
   procState?: string; runId?: string | null; step?: { no?: number | null; label?: string | null } | null; stepLabel?: string | null;
-  sequences?: Record<string, { active?: boolean; step?: number | null }>; pressure?: number | null;
+  sequences?: Record<string, { active?: boolean; step?: number | null; interlock?: boolean | null }>; pressure?: number | null;
+  run?: { runId?: string | null; elapsedS?: number | null; recipeName?: string | null; recipeStep?: number | null; scanCount?: number | null; scanSet?: number | null } | null;
+  alarmStall?: { no?: number; text?: string; since?: number; step?: number | null; stalled?: boolean } | null;
 };
+export type RecentAlarm = { no: number; text: string; at: number; acked: boolean; ackedBy?: string | null };
 export type WriteLockStatus = { mode?: string; writesOpen?: boolean; reason?: string | null };
 export type InlineState = {
   procState?: string; runId?: string | null; snapshot?: Record<string, unknown>;
   chambers?: Record<string, ZoneState>;
-  alarms?: { code?: string; no?: number; text?: string }[];
+  alarms?: { code?: string; no?: number | null; key?: string; text?: string; zeroIsAlarm?: boolean }[];
+  recentAlarms?: RecentAlarm[];
+  recipePartial?: { name?: string | null; at?: number; done?: number; total?: number; detail?: string } | null;
   links?: Record<string, { q?: string | null; age?: number | null }>;
-  plc?: { where?: string; connected?: boolean; ageS?: number | null; writeLock?: WriteLockStatus; blocks?: number; polls?: number; pollFail?: number };
+  plc?: { where?: string; connected?: boolean; ageS?: number | null; writeLock?: WriteLockStatus; blocks?: number; polls?: number; pollFail?: number;
+    stuckButtons?: string[]; releasePending?: string[] };
   plcRecipe?: { items?: { no: number; steps: (number | string)[] }[]; ageS?: number | null } | null;
   lastRecipe?: { name?: string } | null;
   uplink?: { enabled?: boolean; connected?: boolean; lastOkAt?: string | null; lastError?: string | null; queued?: number; dropped?: number };
@@ -165,9 +177,62 @@ export function valueText(t: ITag | undefined, v: unknown): string {
 /** 미확정 설명 한 줄 */
 export const pendingNote = (t: ITag) => `미확정 — ${t.note || "실제 장비로 아직 확인 못 함"}`;
 
-/** state 의 알람 줄(장비 FIFO 알람 — 번호·글) */
+/** 지금 알람 줄 — PLC 알람 비트가 켜져 있는 동안만(장비 state.alarms). 상태 띠·대시보드 개수도 이것만 센다 */
 export function alarmLines(st: InlineState | null): { key: string; text: string }[] {
-  return (st?.alarms ?? []).map((a, i) => ({ key: `${a.code ?? "a"}-${a.no ?? i}`, text: `${a.no !== undefined ? `[${a.no}] ` : ""}${a.text ?? a.code ?? "알람"}` }));
+  return (st?.alarms ?? []).map((a, i) => ({ key: `${a.key ?? a.code ?? "a"}-${a.no ?? i}`, text: `${a.no != null ? `[${a.no}] ` : ""}${a.text ?? a.code ?? "알람"}` }));
+}
+
+/** 최근 알람 줄(PLC 알람 기록 FIFO 번호 — 시각·확인). 확인 = 버저 정지 또는 PLC 버저 꺼짐 */
+export function recentAlarmLines(st: InlineState | null): { key: string; no: number; text: string; at: number; acked: boolean; by: string }[] {
+  return (st?.recentAlarms ?? []).map((a, i) => ({ key: `${a.at}-${a.no}-${i}`, no: a.no, text: a.text, at: a.at, acked: !!a.acked, by: a.ackedBy ?? "" }));
+}
+
+/** 상태 글(D06173·D06174 값 → 글) — 묶음 statusTexts. 모르는 값은 '값 n' */
+export function statusText(b: InlineBundle | null, key: string, v: unknown): string {
+  if (typeof v !== "number") return "—";
+  return b?.statusTexts?.[key]?.[String(v)] ?? `값 ${v}`;
+}
+
+/** 공정 중(레시피 쓰기를 장비가 BUSY 로 거부하는 시퀀스 — 묶음 busySequences) */
+export function busySequence(b: InlineBundle | null, snap: Record<string, unknown> | undefined): string | null {
+  for (const s of b?.busySequences ?? []) if (snap?.[`${s}.active`] === true) return s;
+  return null;
+}
+
+/** 버튼 확인창 — 냉각수 닫기는 경고(사람·장비), 그 밖은 장비 위험 문구 */
+/** 버튼 확인창. snap 을 주면 같은 장치의 래더 인터록(<장치>.interlock)이 꺼져 있을 때 켜는 버튼에 경고 줄을 붙인다(막지는 않음 — 판단은 PLC) */
+export function buttonAsk(b: InlineBundle | null, t: ITag, snap?: Record<string, unknown>): { kind: string; label: string; args: Record<string, unknown>; key: string; note?: string; danger?: boolean; red?: boolean; alarm?: boolean; lines?: string[] } {
+  const key = `BUTTON:${t.key}`;
+  if (/^pc\.water_(in|out)\.close_btn$/.test(t.key)) {
+    return { kind: "BUTTON", label: t.label, args: { tag: t.key }, key, red: true, alarm: true, danger: true,
+      lines: ["냉각수를 닫습니다 — 챔버·타깃 냉각이 멈춥니다.", "공정·Pulse DC·RF·히터가 꺼져 있는지 먼저 확인하세요."], note: b?.plcHazardText };
+  }
+  const base = t.key.replace(/\.[a-z0-9_]+_btn$/, "");
+  const turnsOn = /\.(on|open|start|run)_btn$/.test(t.key);
+  const ilOff = turnsOn && snap?.[`${base}.interlock`] === false;
+  return { kind: "BUTTON", label: t.label, args: { tag: t.key }, key, note: b?.plcHazardText,
+    lines: ilOff ? ["래더 인터록이 꺼져 있습니다 — 눌러도 PLC 가 받아들이지 않을 수 있습니다(1.5 초 뒤 결과를 알림으로)."] : undefined };
+}
+
+/** h·m·s 세 태그 → 'h:mm:ss'(값이 없으면 —) */
+export function hmsText(snap: Record<string, unknown> | undefined, base: string): string {
+  const [h, m, s] = ["h", "m", "s"].map((x) => snap?.[`${base}_${x}`]);
+  if (typeof h !== "number" || typeof m !== "number" || typeof s !== "number") return "—";
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+/** 초 → 'h:mm:ss' */
+export function secText(sec: number | null | undefined): string {
+  if (typeof sec !== "number" || !Number.isFinite(sec) || sec < 0) return "—";
+  const t = Math.floor(sec);
+  return `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+}
+
+/** 알람 비트 켜짐(0 = 알람인 온도 조절기 비트는 거꾸로). 값이 없으면 null */
+export function alarmBitOn(snap: Record<string, unknown> | undefined, a: { key: string; zeroIsAlarm?: boolean }): boolean | null {
+  const v = snap?.[a.key];
+  if (typeof v !== "boolean") return null;
+  return a.zeroIsAlarm ? !v : v;
 }
 
 /** 인터록 줄 — 인터록 OK 가 아닌(false) 장치 */

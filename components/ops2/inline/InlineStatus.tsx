@@ -10,8 +10,8 @@ import { useMemo, useState } from "react";
 import { HelpCircle } from "lucide-react";
 import { FS, Btn, Card, Chip, Empty, KV, StateBox, Val, type Ask } from "../chk/kit";
 import {
-  ABORT_LABEL, DEVICE_GROUPS, abortTargets, alarmLines, deviceOn, devicesOf, groupLabel, interlockOff, pendingNote, sequencesOf, tagMap,
-  valueText, zoneLabel, type Device, type ITag, type InlineBundle, type InlineState,
+  ABORT_LABEL, DEVICE_GROUPS, abortTargets, alarmLines, buttonAsk, deviceOn, devicesOf, groupLabel, interlockOff, pendingNote, recentAlarmLines,
+  secText, sequencesOf, tagMap, valueText, zoneLabel, type Device, type ITag, type InlineBundle, type InlineState,
 } from "./model";
 
 type Lock = (kind: string, key?: string) => string | null;
@@ -51,7 +51,18 @@ function ZoneCard({ b, st, z }: { b: InlineBundle | null; st: InlineState | null
       <div data-inline-zone={z}>
         {c?.pressure && <TagRow t={tags.get(c.pressure)} snap={st?.snapshot} k="압력" />}
         <KV k="진행 시퀀스">{active.length ? active.map(([k, s]) => `${tags.get(`${k}.start_btn`)?.label.replace(/\s*ON$/u, "") ?? k}${s.step != null ? ` · 단계 ${s.step}` : ""}`).join(", ") : <span className="text-[#8A929D]">없음</span>}</KV>
+        {zs?.run && <>
+          <KV k="레시피">{zs.run.recipeName ?? <span className="text-[#8A929D]">모름(이 프로그램이 쓴 레시피 아님)</span>}</KV>
+          {typeof zs.run.recipeStep === "number" && <KV k="레시피 단계">{zs.run.recipeStep}</KV>}
+          {typeof zs.run.scanSet === "number" && <KV k="스캔"><Val text={`${zs.run.scanCount ?? "—"} / ${zs.run.scanSet}`} /></KV>}
+          <KV k="경과"><Val text={secText(zs.run.elapsedS)} /></KV>
+        </>}
         {zs?.runId && <KV k="공정 id"><span className="font-mono">{zs.runId.slice(0, 12)}</span></KV>}
+        {zs?.alarmStall && (
+          <p className={`mt-1 rounded-[8px] bg-[#FEE4E2] px-2 py-1 ${FS.body} font-semibold text-[#B42318]`} data-inline-stall={z}>
+            알람 [{zs.alarmStall.no}] {zs.alarmStall.text} — {zs.alarmStall.stalled ? "공정이 끝나지 않고 멈춰 있음. ABORT 가 필요할 수 있습니다" : "공정이 저절로 끝나지 않으면 ABORT 로 멈추세요"}
+          </p>
+        )}
       </div>
     </Card>
   );
@@ -75,18 +86,41 @@ export function InlineStatus({ bundle, st }: { bundle: InlineBundle | null; st: 
   const devs = useMemo(() => devicesOf(bundle), [bundle]);
   const zones = (bundle?.chambers ?? []).map((c) => c.key);
   const alarms = alarmLines(st);
+  const recent = recentAlarmLines(st);
   const ilOff = interlockOff(devs, snap);
   const T = (k: string, label?: string) => <TagRow key={k} t={tags.get(k)} snap={snap} k={label} />;
   if (!bundle) return <Card><Empty>장비 정보를 받는 중입니다.</Empty></Card>;
   return (
     <div className="space-y-3">
-      <Card title="알람" tight>
-        {alarms.length ? (
-          <ul className="space-y-1" data-inline-alarms="">
-            {alarms.map((a) => <li key={a.key} className={`rounded-[8px] bg-[#FEE4E2] px-2 py-1 ${FS.body} font-semibold text-[#B42318]`}>{a.text}</li>)}
-          </ul>
-        ) : <p className={`${FS.body} text-[#5B6470]`}>{st?.blind ? "값 없음(연결·PLC 확인)" : "활성 알람 없음"}</p>}
-      </Card>
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <Card title={`지금 알람${alarms.length ? ` ${alarms.length}` : ""}`} tight>
+          {alarms.length ? (
+            <ul className="space-y-1" data-inline-alarms="">
+              {alarms.map((a) => <li key={a.key} className={`rounded-[8px] bg-[#FEE4E2] px-2 py-1 ${FS.body} font-semibold text-[#B42318]`}>{a.text}</li>)}
+            </ul>
+          ) : <p className={`${FS.body} text-[#5B6470]`}>{st?.blind ? "값 없음(연결·PLC 확인)" : "켜져 있는 PLC 알람 비트 없음"}</p>}
+          <p className={`mt-1 ${FS.small} text-[#8A929D]`}>PLC 알람 비트(SYSTEM ALARM·온도 조절기)가 켜져 있는 동안만 보입니다.</p>
+        </Card>
+        <Card title="최근 알람" tight>
+          {recent.length ? (
+            <ul className="max-h-52 space-y-0.5 overflow-y-auto" data-inline-recent-alarms="">
+              {recent.map((a) => (
+                <li key={a.key} className={`flex gap-2 ${FS.body} ${a.acked ? "text-[#5B6470]" : "font-semibold text-[#B42318]"}`}>
+                  <span className="shrink-0 tabular-nums">{new Date(a.at * 1000).toLocaleTimeString("ko-KR", { hour12: false })}</span>
+                  <span className="min-w-0 flex-1">[{a.no}] {a.text}</span>
+                  <span className={`shrink-0 ${FS.small}`}>{a.acked ? `확인${a.by ? ` · ${a.by}` : ""}` : "확인 전"}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className={`${FS.body} text-[#5B6470]`}>없음</p>}
+          <p className={`mt-1 ${FS.small} text-[#8A929D]`}>PLC 알람 기록(번호). 버저 정지 또는 PLC 버저가 꺼지면 확인됨.</p>
+        </Card>
+      </div>
+      {st?.recipePartial && (
+        <p className={`rounded-[12px] border border-[#F7C1BB] bg-[#FEE4E2] px-4 py-2 ${FS.body} font-semibold text-[#B42318]`} data-inline-recipe-partial="">
+          PLC 레시피가 일부만 바뀜{st.recipePartial.name ? ` — ${st.recipePartial.name}` : ""}. 레시피를 PLC 에 다시 쓰기 전에는 공정을 시작하지 마세요.
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {zones.map((z) => <ZoneCard key={z} b={bundle} st={st} z={z} />)}
       </div>
@@ -183,7 +217,7 @@ export function InlineOperate({ bundle, st, lock, onAsk }: {
     const key = `BUTTON:${t.key}`;
     return (
       <Btn key={t.key} size="sm" kind={danger ? "danger" : "neutral"} lock={lock("BUTTON", key)} title={t.confirmed ? t.note : pendingNote(t)}
-        onClick={() => onAsk({ kind: "BUTTON", label: t.label, args: { tag: t.key }, key, note: bundle.plcHazardText, danger })}>
+        onClick={() => { const a = buttonAsk(bundle, t, snap); onAsk({ ...a, danger: a.danger || danger }); }}>
         {label ?? t.label}{!t.confirmed && <span className="text-[#B54708]">?</span>}
       </Btn>
     );
@@ -224,6 +258,9 @@ export function InlineOperate({ bundle, st, lock, onAsk }: {
                   <StateBox on={typeof act === "boolean" ? act : null} label={s.label} />
                   {act === true && typeof step === "number" && <span className={`${FS.small} text-[#5B6470]`}>단계 {step}</span>}
                   <span className={`${FS.small} text-[#8A929D]`}>{zoneLabel(bundle, s.zone)}</span>
+                  {snap?.[`${s.seq}.interlock`] === false && act !== true && (
+                    <Chip tone="warn" title="래더 인터록 조건이 맞지 않음 — 눌러도 PLC 가 받아들이지 않을 수 있음(판단은 래더)">인터록 꺼짐</Chip>
+                  )}
                 </span>
                 <Btn size="sm" kind="primary" lock={lock("SEQ", key)} onClick={() => onAsk({ kind: "SEQ", label: s.label, detail: "→ ON", args: { seq: s.seq, on: true }, key, note: bundle.plcHazardText })}>ON</Btn>
                 <Btn size="sm" kind="danger" lock={lock("SEQ", key)} onClick={() => onAsk({ kind: "SEQ", label: s.label, detail: "→ OFF", args: { seq: s.seq, on: false }, key, stop: true })}>OFF</Btn>
