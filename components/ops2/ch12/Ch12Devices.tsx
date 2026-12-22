@@ -296,7 +296,7 @@ export function IgBox12({ ctx, ch }: { ctx: BoxCtx; ch: Ch }) {
       actions={ops ? <>
         <Btn kind="primary" lock={lock(k, key) ?? (m?.canOn ? null : "지금은 켤 수 없습니다")}
           onClick={() => onAsk({ kind: k, key, label: "Ion Gauge 수동 켜기", args: chArgs(bundle, k, ch, { on: true }),
-            lines: ["Ion Gauge 를 수동으로 켭니다.", "켜 둔 채 공정이 시작되면 공정이 이어서 씁니다."],
+            lines: ["Ion Gauge 를 수동으로 켭니다.", "켜 둔 채 공정이 시작되면 끄고 공정에 넘깁니다."],
             note: "공정이 Ion Gauge 를 쓰는 중이면 장비가 받지 않습니다." })}>수동 켜기</Btn>
         <Btn lock={lock(k, key) ?? (m?.canOff ? null : "지금은 끌 수 없습니다")}
           onClick={() => onAsk({ kind: k, key, label: "Ion Gauge 수동 끄기", stop: true, args: chArgs(bundle, k, ch, { on: false }),

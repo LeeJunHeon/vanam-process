@@ -327,7 +327,10 @@ const statusView = (over = {}) => render(U.Ch12Run, { ...runP0, view: "status", 
   // 상태 글 — 장비 v1 문구(ON·OFF)를 용어표 말로, 사유가 상태 이름을 이미 말하면 사유만
   const texts = [[{ state: "on", stateText: "ON", reason: "" }, "켜짐"], [{ state: "in_use", stateText: "공정 사용 중", reason: "CH1 공정 중" }, "공정 사용 중 · CH1 공정 중"],
     [{ state: "auto_off", stateText: "자동 OFF(Main Valve 닫힘)", reason: "Main Valve 닫힘" }, "자동 꺼짐 · Main Valve 닫힘"],
-    [{ state: "unconfirmed", stateText: "OFF 미확인", reason: "OFF 미확인 — 게이지 전면 확인" }, "꺼짐 미확인 — 게이지 전면 확인"]];
+    [{ state: "unconfirmed", stateText: "OFF 미확인", reason: "OFF 미확인 — 게이지 전면 확인" }, "꺼짐 미확인 — 게이지 전면 확인"],
+    [{ state: "off", stateText: "OFF", reason: "공정에 넘김" }, "꺼짐 · 공정에 넘김"],
+    [{ state: "off", stateText: "OFF", reason: "거부: Main Valve 닫힘" }, "꺼짐 · 거부: Main Valve 닫힘"],
+    [{ state: "unconfirmed", stateText: "OFF 미확인", reason: "통신 끊김 — OFF 미확인 / 거부: 공정 중" }, "통신 끊김 — 꺼짐 미확인 / 거부: 공정 중"]];
   const badText = texts.filter(([x, w]) => U.igManualText(x) !== w).map(([x, w]) => [w, U.igManualText(x)]);
   check("ui:ig-manual-text — 수동 상태 글은 용어표 말(켜짐·꺼짐), 같은 말 두 번 없음", badText.length === 0, badText);
   const on = { ...st, engines: { ...st.engines, "igm.ch1": { ...m, state: "off", stateText: "꺼짐", canOn: true, canOff: true } } };
