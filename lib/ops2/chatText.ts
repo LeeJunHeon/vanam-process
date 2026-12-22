@@ -10,6 +10,8 @@ export const NOTICE_CODES: ReadonlySet<string> = new Set(["HEATER_TC2_TC1_DEVIAT
 export const WARN_ALERT_CODES: ReadonlySet<string> = new Set(["DC_OFF_UNCONFIRMED", "RFP_OFF_UNCONFIRMED", "RECORDER_FAILED"]);
 /** 위 이상이 풀렸음을 알리는 사건(✅ 복구 글) — 묶음 28: 노트북 기록 다시 저장 */
 export const RECOVERY_CODES: ReadonlySet<string> = new Set(["RECORDER_RECOVERED"]);
+/** 이상 ↔ 복구 짝 — 하나를 알린 뒤에 온 다른 하나는 반복이 아니다(W-30 보완 34: 실패 → 복구 → 다시 실패) */
+export const PAIR_CODES: Readonly<Record<string, string>> = { RECORDER_FAILED: "RECORDER_RECOVERED", RECORDER_RECOVERED: "RECORDER_FAILED" };
 
 /** 이상·안내 글 한 줄 — error ❌ / 그 밖 ⚠️. NOTICE_CODES 는 "이상" 대신 "안내"(공정은 계속) */
 export function alertText(base: string, d: Obj, label: string, runName: string | null): string {

@@ -7,11 +7,14 @@
 // - 배치가 데이터 오류(SQLSTATE 22xxx·23xxx)로 실패하면 하나씩 따로 — 혼자서도 데이터 오류인 것만 bad_message 로
 //   (하나 때문에 보관함이 막히지 않게). 그 밖(연결 끊김·시간 초과·직렬화 충돌 …)은 버리지 않고 500(장비가 다시 보낸다).
 // - 이미 bad_message 에 있는 id 는 다시 처리하지 않고 바로 acked(같은 묶음이 다시 와도 빠르게).
+// - 같은 state(msgId)가 되풀이해 오면 저장도 시계 차 계산도 하지 않는다(W-30 보완 31) — 장비는 POST 마다 최신 state 하나를 싣는데,
+//   1초 처리가 멈추면 같은 것이 계속 온다. 그 옛 시각으로 시계 차를 재면 옛 값이 지금 값으로 보이고 명령 만료(장비 시계)가 지난 시각이 된다.
 // 챔버12(CH12·CH12-SIM — 같은 계약, 장비 v2/ch12/hub.py·uplink.py)만 더 하는 것(챔버K 동작은 그대로):
 // - run_* 의 chamber(ch1·ch2·pc·tsp)·owner·recipeRev 를 ops2_run 열에. CH1·CH2 가 동시에 돌므로 사건이 붙을 열린 run 은
 //   (실행, context.chamber) 마다 — shared 사건은 run 에 붙이지 않는다(context.data.run_id 가 있으면 그것).
 // - snapshot_summary.runIds(챔버별 마지막 run id)를 ops2_summary.run_ids 에, run_id 는 data.runId(없으면 runIds 의 마지막).
 // - 구글챗은 lib/ops2/ch12/chat.ts(v1 챔버12 카드)로.
+// 챔버K 만 하는 것(W-30 보완 — 챔버12 는 그대로): 끊긴 때 받아 둔 정지는 다시 켠 실행에도 보내고(31), 끝 기록이 없는 앞 실행의 공정을 닫는다(34, closeLostRuns).
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { ops2Db } from "@/lib/ops2/db";
@@ -21,8 +24,11 @@ import { AUTO_RESYNC_BY, AUTO_RESYNC_CODE, autoResyncAction, autoResyncNote, bas
 import { enqueueChat } from "@/lib/ops2/chat";
 import { enqueueChatCh12 } from "@/lib/ops2/ch12/chat";
 import { isCh12, isCh12Chamber } from "@/lib/ops2/ch12/ids";
+import { HELD_STOP_KINDS } from "@/lib/ops2/chk/commandRules";
 
 export const LEASE_MS = 30_000;
+/** 끝 기록이 없는 공정을 웹이 닫을 때의 사유(화면 글은 components/ops2/chk/types.ts WEB_REASONS) */
+export const RUN_END_MISSING = "RUN_END_MISSING";
 const SCHEMA_RETRY_MS = 10 * 60_000;   // 해시가 다른 webSchema 를 받은 뒤 다시 달라고 하지 않는 시간
 const RAW_MAX = 64 * 1024;
 
@@ -215,6 +221,33 @@ async function baseRowOf(tx: Tx, equipment: string, cv: number | null) {
   return rs ?? row;
 }
 
+/** 끝 기록(run_end)이 없는 앞 실행의 공정을 닫는다(W-30 보완 34, 챔버K) — 정전 등으로 프로그램이 끝을 남기지 못한 것.
+ *  끝 시각 = 그 실행의 마지막 연락·그 공정의 마지막 사건·1분 요약 중 가장 늦은 것(보관함에 남은 것이 더 오면 그만큼 뒤로).
+ *  end_msg_id 를 비워 두므로 진짜 run_end 가 늦게 오면 그 값으로 바뀐다. 알림(구글챗)은 보내지 않는다 */
+async function closeLostRuns(tx: Tx, ctx: Ctx, all: boolean, instances: string[]): Promise<void> {
+  const { equipment } = ctx;
+  const lost = await tx.ops2Run.findMany({
+    where: { equipment, NOT: { instance: ctx.instance }, startedAt: { not: null }, endMsgId: null,
+             OR: [...(all ? [{ endedAt: null }] : []), { instance: { in: instances } }] },
+    select: { runId: true, instance: true, startedAt: true, endedAt: true },
+  });
+  if (!lost.length) return;
+  const dev = await tx.ops2Device.findUnique({ where: { equipment }, select: { clockSkewMs: true } });
+  const seen = new Map((await tx.ops2Instance.findMany({
+    where: { instance: { in: [...new Set(lost.map((r) => r.instance))] } }, select: { instance: true, lastSeenAt: true },
+  })).map((i) => [i.instance, i.lastSeenAt.getTime() + (dev?.clockSkewMs ?? 0)]));      // 웹 시계 → 장비 시계(공정 시각과 같게)
+  for (const r of lost) {
+    const [ev, sum] = await Promise.all([
+      tx.ops2Event.aggregate({ where: { equipment, runId: r.runId }, _max: { ts: true } }),
+      tx.ops2Summary.aggregate({ where: { equipment, runId: r.runId }, _max: { toTs: true } }),
+    ]);
+    const at = Math.max(r.startedAt!.getTime(), seen.get(r.instance) ?? 0, ev._max.ts?.getTime() ?? 0, sum._max.toTs?.getTime() ?? 0);
+    if (r.endedAt && r.endedAt.getTime() >= at) continue;
+    await tx.ops2Run.updateMany({ where: { runId: r.runId, endMsgId: null },
+                                  data: { endedAt: new Date(at), result: "error", reasonCode: RUN_END_MISSING } });
+  }
+}
+
 /** 메시지 묶음 하나를 트랜잭션 하나로. 돌려주는 값 = acked·브라우저로 보낼 envelope(커밋되면 유효) */
 async function applyBatch(tx: Tx, ctx: Ctx, raws: unknown[]): Promise<Applied> {
   const { equipment, now } = ctx;
@@ -257,9 +290,11 @@ async function applyBatch(tx: Tx, ctx: Ctx, raws: unknown[]): Promise<Applied> {
       writesAllowed: typeof d.writesAllowed === "boolean" ? d.writesAllowed : null,
       helloAt: now, lastSeenAt: now,
     };
-    // 다른 실행 앞으로 만든 pending 은 보내지 않는다(sent 는 그대로 — 그 실행의 cmd_result 가 보관함에서 늦게 올 수 있음)
+    // 다른 실행 앞으로 만든 pending 은 보내지 않는다(sent 는 그대로 — 그 실행의 cmd_result 가 보관함에서 늦게 올 수 있음).
+    // 챔버K 의 PROCESS_STOP·ALL_STOP 은 남겨 둔다 — 유효 시간 안에 다시 켠 프로그램이면 그 실행에 보낸다
     await tx.ops2Command.updateMany({
-      where: { equipment, status: "pending", NOT: { targetInstance: h.instance } },
+      where: { equipment, status: "pending", NOT: { targetInstance: h.instance },
+               ...(isCh12(equipment) ? {} : { kind: { notIn: [...HELD_STOP_KINDS] } }) },
       data: { status: "expired", reasonCode: "INSTANCE_CHANGED", resultAt: now },
     });
     await tx.ops2Instance.upsert({
@@ -349,7 +384,8 @@ async function applyBatch(tx: Tx, ctx: Ctx, raws: unknown[]): Promise<Applied> {
   const openRun = new Map<string, string>();
   if (evInstances.length) {
     const open = await tx.ops2Run.findMany({
-      where: { equipment, instance: { in: evInstances }, endedAt: null, startedAt: { not: null } },
+      // 끝 기록(run_end)을 받지 못한 것 — 웹이 닫은 공정(endMsgId 없음)에도 보관함에서 늦게 온 사건을 붙인다
+      where: { equipment, instance: { in: evInstances }, endMsgId: null, startedAt: { not: null } },
       orderBy: { startedAt: "desc" },
       select: { runId: true, instance: true, chamber: true },
     });
@@ -427,16 +463,16 @@ async function applyBatch(tx: Tx, ctx: Ctx, raws: unknown[]): Promise<Applied> {
     });
   }
 
-  // ── 1분 요약: 공정 중인 것만(같은 장비·instance 의 run 중 started_at < to, ended_at 없음 또는 > from) ──
+  // ── 1분 요약: 공정 중인 것만(같은 장비·instance 의 run 중 started_at < to, 끝 기록이 없거나 ended_at > from) ──
   if (sums.length) {
     const span = sums.map((e) => ({ e, from: parseIso(e.data.from)!, to: parseIso(e.data.to)! }));
     const maxTo = new Date(Math.max(...span.map((s) => s.to.getTime())));
     const minFrom = new Date(Math.min(...span.map((s) => s.from.getTime())));
     const runs = await tx.ops2Run.findMany({
       where: { equipment, instance: { in: [...new Set(sums.map((e) => e.instance))] },
-               startedAt: { lt: maxTo }, OR: [{ endedAt: null }, { endedAt: { gt: minFrom } }] },
+               startedAt: { lt: maxTo }, OR: [{ endMsgId: null }, { endedAt: { gt: minFrom } }] },
       orderBy: { startedAt: "desc" },
-      select: { runId: true, instance: true, startedAt: true, endedAt: true },
+      select: { runId: true, instance: true, startedAt: true, endedAt: true, endMsgId: true },
     });
     const keep = span.flatMap(({ e, from, to }) => {
       // 챔버12 — runIds(챔버별 마지막 run id)가 있으면 그 run 들에(run_id = data.runId, 없으면 마지막 것)
@@ -446,11 +482,17 @@ async function applyBatch(tx: Tx, ctx: Ctx, raws: unknown[]): Promise<Applied> {
         return [{ msgId: e.id, equipment, instance: e.instance, runId: str(e.data.runId) ?? ids[ids.length - 1], fromTs: from, toTs: to,
                   rowCount: e.data.rows as number, stats: json(e.data.values), quality: json(e.data.quality), runIds: json(ids) }];
       }
-      const r = runs.find((x) => x.instance === e.instance && x.startedAt! < to && (!x.endedAt || x.endedAt > from));
+      const r = runs.find((x) => x.instance === e.instance && x.startedAt! < to && (!x.endMsgId || !x.endedAt || x.endedAt > from));
       return r ? [{ msgId: e.id, equipment, instance: e.instance, runId: r.runId, fromTs: from, toTs: to,
                     rowCount: e.data.rows as number, stats: json(e.data.values), quality: json(e.data.quality) }] : [];
     });
     if (keep.length) await tx.ops2Summary.createMany({ data: keep, skipDuplicates: true });
+  }
+
+  // ── 끝 기록이 없는 앞 실행의 공정 닫기(W-30 보완 34, 챔버K) — 새 실행의 hello 때 모두, 앞 실행이 남긴 메시지가 오면 그 실행 것 ──
+  if (!ch12) {
+    const left = [...new Set(ok.map((e) => e.instance).filter((i) => i !== ctx.instance))];
+    if (hellos.length || left.length) await closeLostRuns(tx, ctx, hellos.length > 0, left);
   }
 
   // ── 명령 결과: 같은 장비·id 의 명령이 있으면 결과 칸(결과가 아직 없을 때만 — 처음 것), 없으면 새 행(노트북 명령 등).
@@ -561,9 +603,10 @@ async function applyBatch(tx: Tx, ctx: Ctx, raws: unknown[]): Promise<Applied> {
     if (evs.length) await tx.ops2Event.createMany({ data: evs, skipDuplicates: true });
   }
 
-  // ── 최신 state(배치의 마지막 것) ──
+  // ── 최신 state(배치의 마지막 것) — 이미 저장한 것이 되풀이해 온 것이면 아무것도 하지 않는다(시계 차도 다시 재지 않는다) ──
   const st = states.length ? states[states.length - 1] : null;
-  if (st) {
+  const same = st ? (await tx.ops2State.findUnique({ where: { equipment }, select: { msgId: true } }))?.msgId === st.id : false;
+  if (st && !same) {
     const row = { instance: st.instance, msgId: st.id, seq: st.seq, ts: st.ts, receivedAt: now,
                   procState: str(st.data.procState), runId: str(st.data.runId), data: json(st.data) };
     await tx.ops2State.upsert({ where: { equipment }, create: { equipment, ...row }, update: row });

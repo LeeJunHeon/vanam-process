@@ -17,6 +17,7 @@ import { ProcessEditor, toERows, isBlockRow, type ERow } from "./Chk2RecipeEdito
 import { blockRowLines } from "./Chk2BlockEditor";
 import { rowLine } from "./recipeText";
 import { useChk2Mode } from "./mode";
+import { seenRecipe } from "./logic";
 import type { Bundle, StateData } from "./types";
 import type { LockFn } from "./Chk2Status";
 import { MountedRows } from "./Chk2Devices";
@@ -194,7 +195,7 @@ export default function Chk2LocalNext({ bundle, st, lock, onAsk }: {
               <span className="ml-auto flex gap-2">
                 {!webOnly("RECIPE_START") && (
                   <Btn size="lg" kind="primary" lock={loaded.listActive ? "진행 중" : lock("RECIPE_START")}
-                    onClick={() => onAsk({ kind: "RECIPE_START", label: "적재 레시피 시작", detail: `'${loaded.name ?? ""}'`, red: true,
+                    onClick={() => onAsk({ kind: "RECIPE_START", label: "적재 레시피 시작", detail: `'${loaded.name ?? ""}'`, args: seenRecipe(loaded), red: true,
                       lines: [`장비에 적재된 '${loaded.name || "이름 없음"}' · ${loaded.rows ?? "-"}행`], note: "공정을 시작합니다. 가스·파워·셔터가 움직입니다." })}>
                     <Play size={14} /> 적재된 레시피 시작
                   </Btn>

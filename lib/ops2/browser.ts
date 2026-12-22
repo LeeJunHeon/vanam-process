@@ -2,7 +2,8 @@
 // hello·schema·stream 은 로컬과 같은 칸, 웹에서만 아는 것(연결·권한)은 hello.web 에.
 import type { Session } from "next-auth";
 import { ops2Db } from "@/lib/ops2/db";
-import { CONFIG_KINDS, webCommandDef, type CommandDef } from "@/lib/ops2/commands";
+import { CONFIG_KINDS, isHeldStop, webCommandDef, type CommandDef } from "@/lib/ops2/commands";
+import { HELD_STOP_KINDS, heldStopDef } from "@/lib/ops2/chk/commandRules";
 import { canRunCommand, isAdminRole, isOperatorOf, operatorEquipments, type Actor } from "@/lib/ops2/perm";
 
 export function actorOf(session: Session): Actor {
@@ -26,7 +27,8 @@ export async function deviceBundle(webSchemaHash: string | null): Promise<Record
 
 export type Perms = { canOperate: boolean; isAdmin: boolean; kinds: string[] };
 
-/** 이 사람의 권한 — kinds 는 묶음 commands 중 sources 에 web 이 있고 role 이 맞는 것(설정 명령 제외) */
+/** 이 사람의 권한 — kinds 는 묶음 commands 중 sources 에 web 이 있고 role 이 맞는 것(설정 명령 제외).
+ *  챔버K 의 PROCESS_STOP·ALL_STOP 은 묶음이 없어도 넣는다(W-30 보완 31 — 장비 정보를 받기 전에도 정지는 누를 수 있게) */
 export async function permsOf(actor: Actor, equipment: string, bundle: Record<string, unknown> | null): Promise<Perms> {
   const ops = await operatorEquipments(ops2Db, actor.employeeId);
   const isAdmin = isAdminRole(actor.role);
@@ -35,6 +37,9 @@ export async function permsOf(actor: Actor, equipment: string, bundle: Record<st
     .filter((c) => c && typeof c.kind === "string" && !CONFIG_KINDS.includes(c.kind) && webCommandDef(bundle, c.kind))
     .filter((c) => canRunCommand(actor, equipment, c.role, ops))
     .map((c) => c.kind);
+  for (const k of HELD_STOP_KINDS) {
+    if (isHeldStop(equipment, k) && !kinds.includes(k) && canRunCommand(actor, equipment, heldStopDef(k)?.role, ops)) kinds.push(k);
+  }
   return { canOperate: isAdmin || isOperatorOf(actor, equipment, ops), isAdmin, kinds };
 }
 

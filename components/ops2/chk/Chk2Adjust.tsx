@@ -8,6 +8,8 @@
 // 지금 값·쓰는 곳은 장비 state.adjust(5-12 — 항목마다 value·recipe·adjusted{by,t,source}·scope·busy) 그대로.
 // scope done(쓰던 블록이 지남)·unused(안 씀)·busy 는 보내기를 막는다. adjusted.t 는 장비 시계 epoch 초 — 시계 차를 빼서 KST.
 // 연결·잠금은 W-3 규칙(정지 쪽 아님), 같은 항목은 결과를 기다리는 동안 다시 못 보낸다(Ask.key).
+// 챔버K 의 증착 남은 시간은 지금 단계의 값이라, 화면이 본 단계 번호(no)를 싣는다 — 늦게 닿아 단계가 바뀌었으면 장비가 거부한다(ADJUST_STALE,
+// W-30 보완 22). 묶음 29 이하 장비는 모르는 인자라 무시한다.
 import { useState } from "react";
 import { ChevronDown, ChevronRight, SlidersHorizontal } from "lucide-react";
 import { useChk2Mode } from "./mode";
@@ -185,13 +187,14 @@ export default function Chk2Adjust({ bundle, st, skewMs, canKey, onAsk, plain = 
           {rows.map((it) => {
               const key = `PROCESS_ADJUST:${it.key}`;
               const a = of(it);
+              const no = plain && it.key === "process.main_remaining" ? st.run?.current : null;
               return (
                 <Row key={it.key} it={it} bundle={bundle} a={a} skewMs={skewMs} plain={plain} last={plain && feed ? lastOf(it) : null}
                   canSend={canKey("PROCESS_ADJUST", key) && !chOff(it)}
                   onSend={(v, now) => onAsk({
                     kind: "PROCESS_ADJUST", key, label: `공정 중 수정 · ${nameOf(it, plain)}`,
                     detail: typeof v === "boolean" ? "" : `${fmt(now)} → ${fmt(v)} ${it.param.unit ?? ""}`,
-                    args: { device: it.device, item: it.item, value: v }, red: true,
+                    args: { device: it.device, item: it.item, value: v, ...(no ? { no } : {}) }, red: true,
                     lines: [`이번 공정${detail && runId ? `(run ${runId})` : ""}의 값만 바뀝니다. 레시피·설정은 그대로입니다`, whereOf(a, plain).text,
                             ...(it.help ? [it.help] : []), ...(detail && it.whenLive ? [`바로 적용 조건: ${it.whenLive}`] : [])],
                     note: detail && it.apply ? `장비 동작: ${it.apply}` : undefined,

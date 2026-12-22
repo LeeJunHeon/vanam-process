@@ -27,7 +27,7 @@ import Chk2LocalNext, { targetMismatch } from "./Chk2LocalNext";
 import { MountedRows } from "./Chk2Devices";
 import { rfState } from "@/lib/ops2/chk/rf";
 import { ExpandedView, fmtSec } from "./Chk2BlockEditor";
-import { argRange, paramValue } from "./logic";
+import { argRange, paramValue, seenRecipe } from "./logic";
 import { enumLabel, fieldText } from "./text";
 import { alertLines, reasonText } from "./logView";
 import { bandOf, kindOf, pressureTargetCol, scaleMax, usesNow } from "./runview";
@@ -226,18 +226,29 @@ function NextProcess({ bundle, st, recipes, lock, onAsk, onEdit }: {
   const list = recipes.list ?? [];
   const loaded = st?.recipe ?? null;
   const hr = st?.heaterRecipe ?? null;
+  // 고른 레시피의 내용 — 고를 때와 목록의 수정 시각이 바뀔 때(이 화면에서 저장)만 읽는다. recipes 는 그릴 때마다 새 객체라 get 만 본다(W-30 보완 33)
+  const getRecipe = recipes.get;
+  const verOf = (id: string) => list.find((r) => r.id === id)?.updatedAt ?? null;
+  const pver = verOf(pid), hver = verOf(hid);
   useEffect(() => {
     if (!pid) return;
     let off = false;
-    void recipes.get(pid).then((r) => { if (!off) setFull(r.ok ? r.data.recipe : null); });
+    void getRecipe(pid).then((r) => { if (!off) setFull(r.ok ? r.data.recipe : null); });
     return () => { off = true; };
-  }, [pid, recipes]);
+  }, [pid, pver, getRecipe]);
   useEffect(() => {
     if (!hid) return;
     let off = false;
-    void recipes.get(hid).then((r) => { if (!off) setHfull(r.ok ? r.data.recipe : null); });
+    void getRecipe(hid).then((r) => { if (!off) setHfull(r.ok ? r.data.recipe : null); });
     return () => { off = true; };
-  }, [hid, recipes]);
+  }, [hid, hver, getRecipe]);
+  /** 확인창을 띄우기 전에 저장된 최신을 읽는다 — 고른 뒤 다른 사람이 고쳤을 수 있다. 읽지 못하면 고른 때의 것, 지워졌으면 null */
+  const latest = async (cur: RecipeFull, set: (r: RecipeFull | null) => void): Promise<RecipeFull | null> => {
+    const r = await getRecipe(cur.id);
+    const now = r.ok ? r.data.recipe : r.status === 404 ? null : cur;
+    if (now?.updatedAt !== cur.updatedAt) set(now);
+    return now;
+  };
   const chk: RecipeCheck | null = useMemo(() => (env && full && pid ? checkProcessRecipe(full.rows as Row[], env) : null), [env, full, pid]);
   const hchk = useMemo(() => (env && hfull && hid ? checkHeaterRecipe(hfull.rows as Row[], hfull.gas, env) : null), [env, hfull, hid]);
   const exp = chk?.rows.flatMap((r) => r.expanded ?? []) ?? [];
@@ -246,19 +257,44 @@ function NextProcess({ bundle, st, recipes, lock, onAsk, onEdit }: {
   const first = full?.rows.find((r) => r && Object.keys(r).length && !("blocks" in r)) as Row | undefined;
   const loadLock = !full || !pid ? "레시피를 고르세요" : !env ? "장비 정보를 받는 중" : chk?.errors ? `검사 오류 ${chk.errors}개를 [레시피 열기]에서 고친 뒤 할 수 있음` : lock("RECIPE_LOAD");
   const runLock = !hfull || !hid ? "히터 레시피를 고르세요" : !env ? "장비 정보를 받는 중" : hchk?.errors.length ? `검사 오류 ${hchk.errors.length}개를 [레시피 열기]에서 고친 뒤 할 수 있음` : lock("HEATER_RECIPE_RUN");
-  const loadedWeb = loaded?.name ? list.find((r) => r.kind === "process" && r.name === loaded.name) : undefined;
+  // 적재된 것의 웹 레시피 — 장비가 아는 id 로(묶음 30), 모르면 이름으로
+  const loadedWeb = loaded ? list.find((r) => r.kind === "process" && (loaded.id ? r.id === loaded.id : !!loaded.name && r.name === loaded.name)) : undefined;
 
+  const askLoad = async () => {
+    const f = full && await latest(full, setFull);
+    if (!f) return;
+    const rows = f.rows as Row[];
+    const c = env ? checkProcessRecipe(rows, env) : null;
+    if (c?.errors) return;                              // 그 사이 고친 것에 오류 — 고른 레시피 요약이 보여 준다
+    onAsk({ kind: "RECIPE_LOAD", label: "공정 레시피 적재", detail: `'${f.name}'`,
+      // id·updatedAt — 공정 기록에 웹 레시피·웹 수정 시각이 남는다(W-22, 옛 장비는 모르는 인자라 무시)
+      args: { name: f.name, rows: f.rows, id: f.id, updatedAt: f.updatedAt },
+      lines: [...processLines(f.name, rows, c), ...targetMismatch(f.rows as Record<string, unknown>[], st)],
+      note: "장비에 행 목록을 올립니다(검사 뒤 적재). 시작은 '적재 시작'." });
+  };
+  const askHeater = async () => {
+    const f = hfull && await latest(hfull, setHfull);
+    if (!f || (env && checkHeaterRecipe(f.rows as Row[], f.gas, env).errors.length)) return;
+    onAsk({ kind: "HEATER_RECIPE_RUN", label: "히터 레시피 실행", detail: `'${f.name}'`,
+      args: { name: f.name, steps: f.rows, gas: f.gas }, red: true,
+      lines: heaterLines(f.name, f.rows as Row[], f.gas as Row | null), note: "히터를 켜고 단계대로 온도를 올립니다." });
+  };
   const askStart = async () => {
-    let lines = [`장비에 적재된 '${loaded?.name || "이름 없음"}' · ${loaded?.rows ?? "-"}행`, "웹 목록에 같은 이름이 없어 내용을 보여 줄 수 없음"];
+    if (!loaded) return;
+    const args = seenRecipe(loaded);                    // 누른 때의 것 — 아래에서 웹을 읽는 사이나 확인창이 뜬 사이 바뀌면 장비가 거부한다
+    let lines = [`장비에 적재된 '${loaded.name || "이름 없음"}' · ${loaded.rows ?? "-"}행`, "웹 목록에서 찾을 수 없어 내용을 보여 줄 수 없음"];
     if (loadedWeb) {
-      const r = await recipes.get(loadedWeb.id);
+      const r = await getRecipe(loadedWeb.id);
       if (r.ok) {
-        const rows = r.data.recipe.rows as Row[];
-        lines = [...processLines(loadedWeb.name, rows, env ? checkProcessRecipe(rows, env) : null),
-                 `웹 레시피 마지막 수정 ${fmtKst(loadedWeb.updatedAt)} (적재 뒤 고쳤다면 장비 것과 다를 수 있음)`];
+        const web = r.data.recipe, rows = web.rows as Row[], at = fmtKst(web.updatedAt);
+        const same = loaded.updatedAt ? Date.parse(loaded.updatedAt) === Date.parse(web.updatedAt) : null;
+        lines = [...processLines(web.name, rows, env ? checkProcessRecipe(rows, env) : null),
+                 same === null ? `웹 레시피 마지막 수정 ${at} (적재 뒤 고쳤다면 장비 것과 다를 수 있음)`
+                 : same ? `웹 레시피 마지막 수정 ${at} · 장비에 적재된 것과 같음`
+                 : `적재한 뒤 웹에서 고친 레시피(${at}) · 시작하는 것은 장비에 적재된 이전 내용`];
       }
     }
-    onAsk({ kind: "RECIPE_START", label: "적재 레시피 시작", detail: `'${loaded?.name ?? ""}'`, red: true, lines,
+    onAsk({ kind: "RECIPE_START", label: "적재 레시피 시작", detail: `'${loaded.name ?? ""}'`, args, red: true, lines,
             note: "공정을 시작합니다. 가스·파워·셔터가 움직입니다." });
   };
   const sel = `h-10 min-w-0 flex-1 rounded-[10px] border border-[#D9DDE3] bg-white px-2 ${FS.body}`;
@@ -293,12 +329,7 @@ function NextProcess({ bundle, st, recipes, lock, onAsk, onEdit }: {
                 {list.filter((r) => r.kind === "process").map((r) => <option key={r.id} value={r.id}>{r.name}{r.check?.errors ? ` (오류 ${r.check.errors})` : ""}</option>)}
               </select>
               <Btn onClick={() => onEdit(pid || null)}><FileEdit size={14} /> {pid ? "레시피 편집" : "레시피 열기"}</Btn>
-              <Btn size="lg" kind="primary" lock={loadLock}
-                onClick={() => full && onAsk({ kind: "RECIPE_LOAD", label: "공정 레시피 적재", detail: `'${full.name}'`,
-                  // id·updatedAt — 공정 기록에 웹 레시피·웹 수정 시각이 남는다(W-22, 옛 장비는 모르는 인자라 무시)
-                  args: { name: full.name, rows: full.rows, id: full.id, updatedAt: full.updatedAt },
-                  lines: [...processLines(full.name, full.rows as Row[], chk), ...targetMismatch(full.rows as Record<string, unknown>[], st)],
-                  note: "장비에 행 목록을 올립니다(검사 뒤 적재). 시작은 '적재 시작'." })}>
+              <Btn size="lg" kind="primary" lock={loadLock} onClick={() => void askLoad()}>
                 <Upload size={14} /> 적재
               </Btn>
             </div>
@@ -312,10 +343,7 @@ function NextProcess({ bundle, st, recipes, lock, onAsk, onEdit }: {
                     <option value="">히터 레시피 고르기…</option>
                     {list.filter((r) => r.kind === "heater").map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                   </select>
-                  <Btn kind="primary" lock={runLock}
-                    onClick={() => hfull && onAsk({ kind: "HEATER_RECIPE_RUN", label: "히터 레시피 실행", detail: `'${hfull.name}'`,
-                      args: { name: hfull.name, steps: hfull.rows, gas: hfull.gas }, red: true,
-                      lines: heaterLines(hfull.name, hfull.rows as Row[], hfull.gas as Row | null), note: "히터를 켜고 단계대로 온도를 올립니다." })}>
+                  <Btn kind="primary" lock={runLock} onClick={() => void askHeater()}>
                     <Flame size={14} /> 실행
                   </Btn>
                 </>

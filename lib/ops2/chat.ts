@@ -9,6 +9,7 @@
 // - outbox(ops2_chat_outbox): ingest 가 커밋한 뒤 넣는다(msg_id = 원인 envelope id — 같은 원인은 한 번만).
 //   받은 지 10 분 넘은 원인(장비 시각을 시계 차로 맞춰 — 끊겼다 몰아서 보낸 것)은 skipped "늦게 받음", 공정 끝만 예외로
 //   보내되 카드에 "늦게 받음". 이상 글은 같은 규칙·사유가 공정당 한 번(공정 밖은 10 분에 한 번) — 나머지는 skipped "반복".
+//   짝이 있는 이상(기록 저장 실패 ↔ 다시 저장)은 그 사이에 짝을 알렸으면 반복이 아니다(W-30 보완 34 — 실패 → 복구 → 다시 실패도 알린다).
 // - 보내기: 서버 안 타이머(instrumentation.ts → startChat) — 하나씩, 실패면 30 s·2 분·10 분 뒤 다시, 그 세 번도 실패면 failed.
 // - 장비 연결 끊김: 마지막 연락이 OPS2_CHAT_OFFLINE_SEC(기본 180 s) 넘으면 웹이 판단 — 끊김 한 번·다시 연락이 오면 복구 한 번.
 // - 챔버12(CH12·CH12-SIM)는 ingest 가 lib/ops2/ch12/chat.ts(enqueueChatCh12 — v1 챔버12 카드)로 넣는다. 보내기·다시 보내기·
@@ -17,7 +18,7 @@ import { ops2Db } from "@/lib/ops2/db";
 import { showEquipment } from "@/lib/ops2/display";
 import { deviceBundle } from "@/lib/ops2/browser";
 import { fmtKst } from "@/lib/ops2/time";
-import { alertText, isAlertEvent } from "@/lib/ops2/chatText";
+import { alertText, isAlertEvent, PAIR_CODES } from "@/lib/ops2/chatText";
 
 export { NOTICE_CODES, alertText, isAlertEvent } from "@/lib/ops2/chatText";
 import type { Prisma } from "@/app/generated/prisma/client";
@@ -185,7 +186,7 @@ async function labelsOf(webSchemaHash: string | null, equipment: string): Promis
 
 // ───────────── outbox 넣기 ─────────────
 type Env = { id: string; instance: string; seq: number; ts: Date; type: string; data: Obj };
-type Item = { kind: ChatKind; msgId: string; payload: Obj; skip?: string | null; key?: string; runId?: string | null; at: number };
+type Item = { kind: ChatKind; msgId: string; payload: Obj; skip?: string | null; key?: string; pair?: string; runId?: string | null; at: number };
 
 /** ingest 가 커밋한 envelope 들 → outbox. 같은 msg_id 는 넣지 않는다(skipDuplicates) */
 export async function enqueueChat(equipment: string, envs: Env[], now: Date): Promise<number> {
@@ -277,21 +278,32 @@ export async function enqueueChat(equipment: string, envs: Env[], now: Date): Pr
       const r = runId ? runs.get(runId) ?? await ops2Db.ops2Run.findUnique({ where: { runId }, select: { runId: true, name: true, recipeName: true, startedBy: true, startedAt: true, endedAt: true, params: true, blocks: true, stepNo: true } }) : null;
       const text = alertText(L.base, d, L.event(code, d.context), r ? name(r) : null);
       items.push({ kind: "alert", msgId: e.id, at: e.ts.getTime(), skip: late ? "늦게 받음" : null, key: `${rule ?? code}|${runId ?? "-"}`, runId,
+                   ...(PAIR_CODES[code] ? { pair: PAIR_CODES[code] } : {}),
                    payload: { title: text, body: { text } } });
     }
   }
 
-  // 반복 이상 글 — 같은 key 가 이미 있으면(공정당 한 번, 공정 밖은 10 분 안) skipped
+  // 반복 이상 글 — 같은 key 가 이미 있으면(공정당 한 번, 공정 밖은 10 분 안) skipped.
+  // 짝(PAIR_CODES)은 공정 안팎을 가리지 않고 코드로 본다 — 공정 밖에서 실패하고 공정 중에 복구돼도 짝이다
   const keys = [...new Set(items.flatMap((i) => (i.key ? [i.key] : [])))];
-  const seen = new Map<string, number>();       // key → 마지막 보낸(넣은) 시각
+  const pairs = [...new Set(items.flatMap((i) => (i.pair ? [i.pair] : [])))];
+  const seen = new Map<string, number>();       // key → 마지막 보낸(넣은) 순서
+  const pairSeen = new Map<string, number>();   // 짝 코드 → 마지막 보낸(넣은) 순서
+  const sentAt = new Map<string, number>();     // key → 마지막 보낸(넣은) 시각
+  let order = 0;
   if (keys.length) {
     const prev = await ops2Db.ops2ChatOutbox.findMany({
-      where: { equipment, kind: "alert", status: { in: ["queued", "sent", "failed"] }, OR: keys.map((k) => ({ payload: { path: ["key"], equals: k } })) },
-      select: { payload: true, createdAt: true },
+      where: { equipment, kind: "alert", status: { in: ["queued", "sent", "failed"] },
+               OR: [...keys.map((k) => ({ payload: { path: ["key"], equals: k } })), ...pairs.map((k) => ({ payload: { path: ["key"], string_starts_with: `${k}|` } }))] },
+      orderBy: { id: "asc" }, select: { payload: true, createdAt: true },
     });
     for (const p of prev) {
       const k = isObj(p.payload) ? str(p.payload.key) : null;
-      if (k) seen.set(k, Math.max(seen.get(k) ?? 0, p.createdAt.getTime()));
+      if (!k) continue;
+      order += 1;
+      seen.set(k, order);
+      pairSeen.set(k.slice(0, k.indexOf("|")), order);
+      sentAt.set(k, Math.max(sentAt.get(k) ?? 0, p.createdAt.getTime()));
     }
   }
   const mode = sendsChat(equipment, dev.runMode);
@@ -299,9 +311,15 @@ export async function enqueueChat(equipment: string, envs: Env[], now: Date): Pr
   for (const i of items) {
     let skip = !mode ? `보내지 않음(모드 ${dev.runMode ?? "?"})` : !webhookOf(equipment, CHANNEL[i.kind]) ? "주소 없음" : i.skip ?? null;
     if (!skip && i.key) {
-      const last = seen.get(i.key);
-      if (last !== undefined && (i.runId || now.getTime() - last < REPEAT_MS)) skip = i.runId ? "반복(공정당 한 번)" : "반복(10 분 안)";
-      else seen.set(i.key, now.getTime());
+      const last = sentAt.get(i.key);
+      const paired = !!i.pair && (pairSeen.get(i.pair) ?? 0) > (seen.get(i.key) ?? 0);      // 마지막으로 알린 뒤 짝을 알렸다 — 새 일이다
+      if (last !== undefined && !paired && (i.runId || now.getTime() - last < REPEAT_MS)) skip = i.runId ? "반복(공정당 한 번)" : "반복(10 분 안)";
+      else {
+        order += 1;
+        seen.set(i.key, order);
+        pairSeen.set(i.key.slice(0, i.key.indexOf("|")), order);
+        sentAt.set(i.key, now.getTime());
+      }
     }
     rows.push({ equipment, kind: i.kind, msgId: i.msgId, payload: { ...i.payload, channel: CHANNEL[i.kind], ...(i.key ? { key: i.key } : {}) } as Prisma.InputJsonValue,
                 status: skip ? "skipped" : "queued", lastError: skip, nextAt: skip ? null : now, createdAt: now });

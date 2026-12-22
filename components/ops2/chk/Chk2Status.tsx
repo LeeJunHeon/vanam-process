@@ -28,6 +28,7 @@ const LEFT_COLUMN: Record<string, string> = {
 const LEFT_NAME: Record<string, string> = { heater: "히터", mfc_valve: "MFC 밸브" };
 const STOPPING_LABEL: Record<string, string> = {
   stop: "STOP 정지 순서", row_end: "행 끝 정지", end_stop: "공정 끝", all_stop: "ALL STOP", abort: "이상 중단 정지",
+  output_off: "공정 출력 끄기",
 };
 
 function leftText(bundle: Bundle | null, left: Record<string, unknown>): string {
@@ -225,6 +226,7 @@ export function StatusBand({ bundle, st, connected, conn, mode, equipment, label
             <Issue level="warn">
               <b>일시정지 {fmtClock(paused?.pausedS ?? 0)}</b>{pauseMax > 0 ? ` / 한도 ${fmtClock(pauseMax)}` : " · 한도 없음"}
               {paused?.by && ` · ${personWord(paused.by, detail)}`}{pauseMax > 0 && " · 한도를 넘으면 정지 순서"}
+              {paused?.opening && " · 재개 중, 셔터가 열린 것을 확인하면 이어서 진행"}
             </Issue>
           )}
           {hr && (

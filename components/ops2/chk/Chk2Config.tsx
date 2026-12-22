@@ -24,7 +24,7 @@ import {
   AlertOctagon, ChevronRight, DownloadCloud, Eraser, GitCompare, HardDrive, History, Info, PencilLine, RotateCcw, Save, Settings2,
   Shield, ShieldAlert, ShieldCheck,
 } from "lucide-react";
-import { CONFIG_REASON, checkParamValue, numChoices } from "@/lib/ops2/configCheck";
+import { CONFIG_REASON, checkParamValue, editValue, numChoices } from "@/lib/ops2/configCheck";
 import { fmtKst } from "@/lib/ops2/time";
 import { FS, Btn, Card, ErrText, Issue, SimpleConfirm, Tag, type Notice } from "./kit";
 import { DRIFT_TEXT } from "@/lib/ops2/configDrift";
@@ -68,15 +68,6 @@ const STATUS_TEXT: Record<string, string> = {
 const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 const show = (v: unknown) => (v === undefined ? "—" : v === null ? "null" : typeof v === "string" ? (v === "" ? '""' : v) : JSON.stringify(v));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-/** 칸 글 → 키 형식의 값 */
-function parse(p: ParamDef, text: string): unknown {
-  if (p.type === "int" || p.type === "float") {
-    const t = text.trim();
-    return t !== "" && Number.isFinite(Number(t)) ? Number(t) : text;
-  }
-  return text;
-}
 
 function StatusBadge({ s }: { s: string | null }) {
   const kind = !s ? "unknown" : s === "applied" ? "ok" : s === "rejected" ? "alarm" : "wait";
@@ -124,7 +115,7 @@ function ParamInput({ p, value, onChange, readOnly, error }: {
   }
   return (
     <input disabled={readOnly} value={value === undefined || value === null ? "" : String(value)}
-      inputMode={p.type === "str" ? "text" : "decimal"} onChange={(e) => onChange(parse(p, e.target.value))}
+      inputMode={p.type === "str" ? "text" : "decimal"} onChange={(e) => onChange(e.target.value)}
       className={`${cls} ${p.type === "str" ? "w-48" : "w-28 tabular-nums"}`} />
   );
 }
@@ -169,7 +160,7 @@ export default function Chk2Config({ equipment, bundle, st, perms, connected, re
   const [tab, setTab] = useState<"edit" | "history">("edit");
   const [ov, setOv] = useState<Overview | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [edits, setEdits] = useState<Record<string, unknown>>({});
+  const [edits, setEdits] = useState<Record<string, unknown>>({});   // 숫자 칸은 친 글자 그대로 — 값은 valOf(editValue)로
   const [group, setGroup] = useState<string>("process");
   const [q, setQ] = useState("");
   const [onlyChanged, setOnlyChanged] = useState(false);
@@ -225,11 +216,13 @@ export default function Chk2Config({ equipment, bundle, st, perms, connected, re
     return [...order, ...have.filter((g) => !order.includes(g))];
   }, [params, bundle]);
   const nowVal = (p: ParamDef) => (ov?.current ? ov.current[p.key] : p.current);
+  const valOf = (p: ParamDef) => editValue(p, edits[p.key]);
   const changed = Object.keys(edits).filter((k) => {
     const p = params.find((x) => x.key === k);
-    return p && !same(edits[k], nowVal(p));
+    return p && !same(valOf(p), nowVal(p));
   });
-  const errors = Object.fromEntries(changed.map((k) => [k, checkParamValue(params.find((x) => x.key === k)!, edits[k])]));
+  const newVals = Object.fromEntries(changed.map((k) => [k, valOf(params.find((x) => x.key === k)!)]));
+  const errors = Object.fromEntries(changed.map((k) => [k, checkParamValue(params.find((x) => x.key === k)!, newVals[k])]));
   // 허용 숫자 목록 밖(옛 설정의 MFC_BAUD 1200 등) — 바꾸지 않은 키도 오류로 보이고 적용을 막는다(장비가 버전 전체를 거부한다)
   const listErrors: Record<string, string> = {};
   for (const p of params) {
@@ -596,7 +589,7 @@ export default function Chk2Config({ equipment, bundle, st, perms, connected, re
                 return (
                   <tr key={k} className="border-t border-[#E3E6EA] align-top">
                     <td className="pr-2 font-mono">{k}</td>
-                    <td className="pr-2">{show(nowVal(p))} → <b>{show(edits[k])}</b>{p.unit && ` ${p.unit}`}</td>
+                    <td className="pr-2">{show(nowVal(p))} → <b>{show(newVals[k])}</b>{p.unit && ` ${p.unit}`}</td>
                     <td><SafetyBadge s={p.safety} /> {APPLY_TEXT[p.apply ?? ""]}</td>
                   </tr>
                 );
@@ -613,7 +606,7 @@ export default function Chk2Config({ equipment, bundle, st, perms, connected, re
               <button onClick={() => setAsk(null)} className={`rounded-[10px] px-3 py-1.5 ${FS.body} font-semibold text-[#5B6470] hover:bg-[#F5F6F8]`}>취소</button>
               <button disabled={busy} onClick={() => {
                 setAsk(null);
-                void post({ action: "apply", baseVersion: ov.deviceVersion, changes: Object.fromEntries(changed.map((k) => [k, edits[k]])), note });
+                void post({ action: "apply", baseVersion: ov.deviceVersion, changes: newVals, note });
               }} className={`rounded-[10px] bg-[#1D4ED8] px-3 py-1.5 ${FS.body} font-semibold text-white`}>적용</button>
             </div>
           </div>

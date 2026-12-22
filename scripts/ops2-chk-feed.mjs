@@ -30,6 +30,14 @@ const EXTRA = [
     ev("safety", "seq_done", "SEQ_DONE", "warn", "1:not_needed, 2:ok, 3:error:timeout, 4:sent, 5:ok, 6:skipped", { seq: "row_end" })] },
   { name: "x_manual_abort", covers: "수동 조작 중 안전 규칙으로 멈춤", envelopes: [
     ev("safety", "abort", "MV_INTERLOCK_LOST", "error", "수동 조작 중단")] },
+  { name: "x_program_events", covers: "묶음 30(W-30 보완 28~30) — 시계·NAS·이전 설정(글은 장비가 내는 그대로)", envelopes: [
+    ev("app", "clock_changed", "CLOCK_CHANGED", "warn", "노트북 시계가 3초 뒤로 바뀜. 공정과 1초 처리는 그대로. 기록 시각은 겹치지 않게 이어서 적고, 5분쯤에 걸쳐 시계에 맞춤",
+      { data: { where: "clock", step_s: -3 } }),
+    ev("app", "nas_copy_failed", "NAS_COPY_FAILED", "warn", "기록 파일을 NAS 로 복사하지 못함. 3회 이어서 실패(PermissionError(13, 'Permission denied')). 노트북 기록은 그대로이고, 다시 복사되면 알림",
+      { data: { where: "nas", rounds: 3 } }),
+    ev("app", "nas_copy_recovered", "NAS_COPY_RECOVERED", "info", "기록 파일이 다시 NAS 로 복사됨", { data: { where: "nas" } }),
+    ev("app", "config_fallback", "CONFIG_FALLBACK", "warn", "마지막으로 적용한 설정을 읽지 못해 이전 설정(버전 1)으로 시작함. 웹에서 설정을 확인하고 다시 적용하세요 (config_active.json 사용 불가: Expecting value: line 1 column 1 (char 0))",
+      { data: { where: "config", version: 1 } })] },
 ];
 G.cases.push(...EXTRA);
 
@@ -44,11 +52,13 @@ const EMPTY_OK = [
   ["PLC", "장비 연결 복구", "이름이 곧 내용(연결이 돌아옴)"], ["웹 연결", "끊김", "주소·오류 이름이 든 장비 문장은 상세 보기에서만"],
   ["웹 연결", "복구", "이름이 곧 내용"], ["안전", "정지 순서 시작", "단계 수가 내용에 오지만 없을 수도 있음"],
   ["안전", "ALL STOP", "사용자가 누른 ALL STOP — 이름이 곧 내용"],
+  ["PLC", "히터 워치독 늦음", "몇 초인지는 상세 보기, 뜻은 도움말(사유 help)"], ["프로그램", "NAS 복사 복구", "이름이 곧 내용"],
 ];
 // 이름–내용 낱말이 겹쳐도 되는 줄 — [출처, 이름, 이유]
 const OVERLAP_OK = [
   ["안전", "공정 중단", "이름은 멈춘 것, 내용은 사유 이름(묶음 reasons) — '공정 중 MV 인터락 꺼짐' 처럼 사유 이름에 '공정' 이 들어 있음"],
   ["안전", "수동 조작 중단", "위와 같음(수동 조작 중 안전 규칙으로 멈춤)"],
+  ["PLC", "장비 연결 끊김", "내용은 사유 이름이나 장비가 적은 까닭('연결 초기화 실패 …')이라 같은 말이 들어간다"],
 ];
 const overlapOk = (l) => OVERLAP_OK.some(([s, k]) => s === l.source && k === l.kind);
 const emptyOk = (l) => EMPTY_OK.some(([s, k]) => s === l.source && k === l.kind);

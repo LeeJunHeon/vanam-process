@@ -48,6 +48,14 @@ export function checkParamValue(p: ParamDefLite, v: unknown): string | null {
   return null;
 }
 
+/** 편집 칸의 값 — 숫자 칸은 친 글자를 그대로 들고 있다가("3."·"0.0" 을 치는 중) 검사·확인창·적용 때 이 함수로 숫자로 바꾼다.
+ *  숫자가 아니면 글자 그대로 돌려준다(checkParamValue 가 알린다). 고르기 칸의 값(숫자·참거짓)은 그대로 */
+export function editValue(p: ParamDefLite, raw: unknown): unknown {
+  if (typeof raw !== "string" || (p.type !== "int" && p.type !== "float")) return raw;
+  const t = raw.trim();
+  return t !== "" && Number.isFinite(Number(t)) ? Number(t) : raw;
+}
+
 /** config_ack 사유 코드 → 사람 말(묶음 reasons 가 없을 때도) */
 export const CONFIG_REASON: Record<string, string> = {
   CONFIG_INVALID: "설정 검사 실패 — 아래 오류(키 사이 규칙 포함)를 고치세요",

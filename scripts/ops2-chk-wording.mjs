@@ -62,6 +62,8 @@ const EXCEPT = [
   ["lib/ops2/chk/terms.ts", "가스 도입"], ["lib/ops2/chk/terms.ts", "정상 끝 정지"],
   ["lib/ops2/chk/blocks.ts", "반복 횟수를 줄일 것"], ["lib/ops2/chk/blocks.ts", "승온 시작"], ["lib/ops2/chk/blocks.ts", "도달 대기 안 함"],
   ["lib/ops2/chk/recipe.ts", "DC 를 쓸 때만"], ["lib/ops2/chk/recipe.ts", "파이썬 램프로 실행"], ["lib/ops2/chk/recipe.ts", "저장된 값을 읽지 못함"],
+  // 사용자가 글을 정한 꺼짐 확인 띠(W-30 보완 1)
+  ["components/ops2/chk/logic.ts", "PLC 통신이 돌아오면 자동으로 끔"],
   // CH1&2 가 같은 부품으로 그리는 글(kit·Chk2Config) — 바꾸면 CH1&2 화면이 달라진다. CH1&2 와 같은 문제로 보고만
   ["components/ops2/chk/kit.tsx", "— 명령을 장비에 보냅니다."],
   ["components/ops2/chk/Chk2Config.tsx", "보내지 못함"],

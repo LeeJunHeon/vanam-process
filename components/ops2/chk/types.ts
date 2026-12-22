@@ -105,6 +105,7 @@ export type AdjustState = {
 export type PauseInfo = {
   at?: number; no: string; type: string; label?: string; kind?: string; by?: string | null; source?: string | null;
   remainS?: number | null; pausedS?: number;
+  opening?: boolean;                             // 묶음 30(W-30 보완 21) — 재개를 받아 셔터가 열리는 것을 기다리는 중
 };
 /** state.run.blocks 한 항목(묶음 13) — 펼친 블록(반복 안은 "5.2#2", 딜레이 행은 no "delay").
  *  status done·skipped·aborted(끝남) / running·paused(지금) / waiting(아직). start·end 는 장비 시계 epoch 초 */
@@ -140,7 +141,8 @@ export type StateData = {
   run?: RunState | null;
   step?: { no: number; total: number; type?: string | null; label?: string | null; remainS?: number | null } | null;
   remainS?: number | null;
-  recipe?: { name?: string; rows?: number; row?: number | null; listActive?: boolean } | null;
+  recipe?: { name?: string; rows?: number; row?: number | null; listActive?: boolean;
+             id?: string | null; updatedAt?: string | null } | null;   // 묶음 30(W-30 보완 34) — 적재한 웹 레시피의 id·수정 시각(모르면 null)
   heaterRecipe?: { name?: string; state?: string; step?: number; steps?: number; held?: boolean } | null;   // held: 묶음 8(5-10)부터
   heater?: { owner?: string | null; handedOver?: boolean; gas?: string | null };
   alarms?: { ruleId: string; code?: string; since?: string }[];
@@ -151,6 +153,8 @@ export type StateData = {
   snapshot?: Record<string, unknown>;
   left?: Record<string, unknown>;
   stopping?: string | null;
+  // 묶음 30(W-30 보완 1) — 끄기를 보냈지만 꺼진 것을 아직 확인하지 못한 출력(없으면 null). sinceS = 끄기를 보낸 지 몇 초
+  offPending?: { name: string; label?: string; process?: boolean; sinceS?: number }[] | null;
   uplink?: { enabled?: boolean; connected?: boolean; lastOkAt?: string | null; lastError?: string | null;
              queued?: number; spoolBytes?: number; dropped?: number } | null;   // 장비가 본 웹 연결
   devParams?: DevParams | null;                  // 묶음 23(W-22) — 컨트롤러 값. 묶음 22 장비는 없음
@@ -224,6 +228,8 @@ const WEB_REASONS: Record<string, string> = {
   INSTANCE_CHANGED: "장비 프로그램이 다시 켜져 보내지 않음",
   INSTANCE_TAKEOVER: "다른 실행이 넘겨받음",
   INSTANCE_RELEASED: "주인 실행 비움(강제 인수)",
+  START_CANCELLED: "정지 명령이 와 시작 취소",
+  RUN_END_MISSING: "프로그램 재시작으로 끝 기록 없음",
 };
 
 export function reasonLabel(b: Bundle | null, code?: string | null): string {

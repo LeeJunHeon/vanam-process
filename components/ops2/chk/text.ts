@@ -264,9 +264,24 @@ export function logLine(b: Bundle | null, e: FeedLike, o?: { plain?: boolean; bl
       : `${ps !== null ? fmtDur(ps) : ""} 째 · 한도 ${num(cd.maxSec) !== null ? fmtDur(num(cd.maxSec) as number) : "-"}`;
   } else if (source === "plc" && ["uncommanded_change", "commanded_change", "input_change"].includes(kind) && Array.isArray(cd.changes)) {
     text = plcChangeText(cd.changes, kind === "commanded_change");      // 묶음 29(W-30) — 무엇이 어떻게 바뀌었는지(값으로)
+  } else if (source === "safety" && kind === "step" && level !== "info") {
+    // 정지 순서의 한 단계가 끝나지 않음 — 묶음의 단계 이름과 까닭. 주소가 든 장비 설명 글은 상세 보기에서만(W-30 보완)
+    const sq = c.seq === "all_stop" ? b?.allStopSequence : c.seq === "output_off" ? b?.outputOffSequence : b?.stopSequence;
+    const no = Number(msg.match(/^\d+/)?.[0]), res = msg.match(/→ (\S+)$/)?.[1] ?? "";
+    text = [`${sq?.steps?.find((x) => x.no === no)?.label ?? `${no}번째`} ${res === "timeout" ? "시간 넘김" : res ? "실패" : "건너뜀"}`,
+      rl(res.replace(/^error:/, ""))].filter(Boolean).join(" · ");
   } else if (source === "safety" && kind === "output_off") {
     text = cleanMessage(msg.replace(/^공정 출력 끄기\s*—\s*/, ""));     // 묶음 29(W-30) — 끈 까닭(장비 문장의 이유 부분)
     fromMessage = !!text;
+  } else if (["OUTPUT_OFF_PENDING", "OUTPUT_OFF_APPLIED", "OUTPUT_OFF_EXPIRED", "COMMAND_WRITE_FAILED"].includes(code)) {
+    text = cleanMessage(msg.slice(msg.indexOf(": ") + 1));              // 묶음 30(W-30 보완 1·27) — 어떤 출력·조작인지("이름: 대상 …" 의 대상부터)
+    fromMessage = !!text;
+  } else if (code === "CLOCK_CHANGED" && num(cd.step_s) !== null) {      // 묶음 30(W-30 보완 28~30) — 값으로
+    text = `${fmtDur(Math.abs(num(cd.step_s) as number))} ${(num(cd.step_s) as number) > 0 ? "앞으로" : "뒤로"} · 공정은 그대로 진행`;
+  } else if (code === "NAS_COPY_FAILED") {
+    text = "기록은 노트북에 남아 있음 · 다시 복사되면 알림";
+  } else if (code === "CONFIG_FALLBACK") {
+    text = `버전 ${s(cd.version)} · 설정 탭에서 확인하고 다시 적용하세요`;
   } else if (rl(code) && rl(code) !== name) {
     text = rl(code);
   } else if (!rl(code)) {

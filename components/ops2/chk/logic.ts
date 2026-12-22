@@ -1,9 +1,10 @@
 // 챔버K v2 장비 화면의 판단(순수 함수) — React·DB 없이 node 로 바로 시험할 수 있게 타입만 가져온다.
 // state 순서, PLC 잠금, 명령 인자 범위(W-4·W-5 입력 칸도 쓴다), 정지 쪽 명령.
 import type { ColDef } from "@/lib/ops2/chk/recipe";
-import type { Bundle, Envelope, Link } from "./types";
+import type { Bundle, Envelope, Link, StateData } from "./types";
 
-/** 정지 쪽 명령 — 다른 명령의 결과를 기다리는 중에도 막지 않고, 화면 stream 이 끊겨도 웹이 장비와 이어져 있으면 보낸다 */
+/** 정지 쪽 명령 — 다른 명령의 결과를 기다리는 중에도 막지 않고, 화면 stream 이 끊겨도 웹이 장비와 이어져 있으면 보낸다.
+ *  장비가 끊겨 있어도 보내는 것은 그중 HELD_STOP_KINDS(lib/ops2/chk/commandRules) */
 export const STOP_KINDS: readonly string[] = ["PROCESS_STOP", "ALL_STOP", "BUZZ_STOP", "HEATER_STOP", "HEATER_RECIPE_STOP"];
 
 /** 새 state 를 받을지 — 같은 실행이면 seq 가 큰 것만(장비 시계가 뒤로 맞춰져도 멈추지 않게), 실행이 다르면 새것 */
@@ -12,6 +13,17 @@ export function newerState<T>(cur: Envelope<T> | null, next: Envelope<T>): boole
   if (cur.instance !== next.instance) return true;
   return next.seq > cur.seq;
 }
+
+/** 끄기를 보냈지만 꺼진 것을 확인하지 못한 출력(state.offPending) 한 줄. 없으면 null.
+ *  live = 지금 상태인가 — 장비가 끊겼으면 마지막으로 받은 상태라고 밝힌다 */
+export function offPendingText(list: StateData["offPending"], live: boolean): string | null {
+  const names = [...new Set((list ?? []).map((x) => x.label || x.name))].filter(Boolean);
+  return names.length ? `끄기 확인 안 됨${live ? "" : "(마지막으로 받은 상태)"}: ${names.join(", ")} · PLC 통신이 돌아오면 자동으로 끔` : null;
+}
+
+/** 적재 시작(RECIPE_START)에 싣는 것 — 확인창에서 본 레시피의 이름·웹 수정 시각(모르면 빈 글). 그 사이 다른 레시피로 바뀌었으면
+ *  장비가 거부한다(RECIPE_STALE, W-30 보완 34). 묶음 29 이하 장비는 모르는 인자라 무시한다 */
+export const seenRecipe = (r: NonNullable<StateData["recipe"]>) => ({ name: r.name ?? "", updatedAt: r.updatedAt ?? "" });
 
 /** 묶음 파라미터 값 — params[].current, 없으면 default */
 export function paramValue(b: Bundle | null, key: string): unknown {

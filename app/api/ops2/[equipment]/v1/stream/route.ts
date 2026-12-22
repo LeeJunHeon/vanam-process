@@ -3,7 +3,7 @@ import { requireSession } from "@/lib/auth-helpers";
 import { ops2Db } from "@/lib/ops2/db";
 import { deviceBundle, enabledDevice } from "@/lib/ops2/browser";
 import { isCh12 } from "@/lib/ops2/ch12/ids";
-import { FIRST_CONTEXTS, MAIN_PER_CHAMBER, mainKindsOf, mainWhere, mergeFirstEvents } from "@/lib/ops2/ch12/firstEvents";
+import { FIRST_CONTEXTS, ISSUE_LEVELS, MAIN_PER_CHAMBER, mainKindsOf, mainWhere, mergeFirstEvents } from "@/lib/ops2/ch12/firstEvents";
 import {
   eventEnvelope, sseEnvelope, subscribeBrowser, unsubscribeBrowser, type BrowserSub, type WireEnvelope,
 } from "@/lib/ops2/hub";
@@ -13,6 +13,8 @@ export const dynamic = "force-dynamic";
 
 const KEEPALIVE_MS = 15_000;
 const RECENT_EVENTS = 100;
+const ISSUE_WINDOW_MS = 24 * 3600_000;     // 챔버K 처음 묶음에 더하는 경고·오류(W-30 보완 33) — 최근 24 시간, 최대 ISSUE_EVENTS
+const ISSUE_EVENTS = 200;
 const QUEUE_MAX = 300;            // 브라우저가 못 가져간 덩어리 — 넘으면 끊는다(다시 붙으면 처음 묶음부터)
 
 /** 서버가 닫는 시간(다시 붙으며 세션을 다시 본다) — OPS2_BROWSER_STREAM_MAX_SEC, 기본 30 분 */
@@ -22,7 +24,8 @@ function maxAgeMs(): number {
 }
 
 // GET /api/ops2/[equipment]/v1/stream — 브라우저 SSE(로컬 /api/v1/stream 과 같은 형식, id 는 envelope id).
-// 처음 묶음: hello(마지막) → 최신 state → 최근 사건 100(오래된 것부터). 챔버12 는 여기에 챔버별 기본 보기 줄(묶음 eventKinds main·경고·오류,
+// 처음 묶음: hello(마지막) → 최신 state → 최근 사건 100(오래된 것부터). 챔버K 는 최근 24 시간의 경고·오류(최대 200)를 합친다 — 공정 하나의
+// 진행 줄이 100 을 채워도 새벽에 난 경고가 남게(W-30 보완 33). 챔버12 는 여기에 챔버별 기본 보기 줄(묶음 eventKinds main·경고·오류,
 // 최근 12 시간 안 챔버마다 100 — lib/ops2/ch12/firstEvents)을 합친다(상세 줄이 몰려도 다시 연 화면에 앞선 공정 진행 줄이 보이게).
 // 그 뒤 ingest 가 커밋한 것을 바로
 // (state·event·run_start·run_end·cmd_result·config_ack·hello, 웹이 만든 사건 INSTANCE_TAKEOVER·INSTANCE_RELEASED 포함).
@@ -99,9 +102,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ equi
             ops2Db.ops2State.findUnique({ where: { equipment } }),
             ops2Db.ops2Event.findMany({ where: { equipment }, orderBy: [{ ts: "desc" }, { seq: "desc" }], take: RECENT_EVENTS }),
             ...(ch12 ? FIRST_CONTEXTS.map((c) => ops2Db.ops2Event.findMany({
-              where: mainWhere(equipment, c, kinds, now), orderBy: [{ ts: "desc" }, { seq: "desc" }], take: MAIN_PER_CHAMBER })) : []),
+              where: mainWhere(equipment, c, kinds, now), orderBy: [{ ts: "desc" }, { seq: "desc" }], take: MAIN_PER_CHAMBER }))
+              : [ops2Db.ops2Event.findMany({
+                  where: { equipment, level: { in: ISSUE_LEVELS }, ts: { gte: new Date(now - ISSUE_WINDOW_MS) } },
+                  orderBy: [{ ts: "desc" }, { seq: "desc" }], take: ISSUE_EVENTS })]),
           ]);
-          const events = ch12 ? mergeFirstEvents(recent, mains) : recent.reverse();       // 챔버K 는 예전 그대로
+          const events = mergeFirstEvents(recent, mains);
           const first: WireEnvelope[] = [];
           const h = device.lastHello;
           if (h && typeof h === "object" && !Array.isArray(h)) {

@@ -5,14 +5,17 @@
 // 명령은 하나씩 따로 보내고 결과 알림도 따로 — 기다리는 동안 막는 것은 같은 명령 종류만(PLC 버튼은 같은 target 만).
 // 정지 쪽(logic.STOP_KINDS)은 막지 않는다 — 다른 명령이나 같은 정지의 결과를 기다리는 중에도(다시 눌러도 해가 없고, 첫 명령이 갔는지
 // 모를 때 바로 다시 누를 수 있게), 화면 stream 이 끊겨도 웹이 장비와 이어져 있으면(hello.web.online) 보낸다.
+// W-30 보완 31: 웹 화면의 STOP·ALL STOP(commandRules.HELD_STOP_KINDS)은 장비가 끊겨 있어도 보낸다 — 웹이 30초 동안 맡아 두었다가 돌아온 장비에
+//   보낸다(확인창·알림에 그 글, 끝 결과가 나오면 알림을 바꾼다). 노트북 화면의 정지 쪽은 값이 오래됐거나 stream 이 끊겨도 보내 본다.
 // W-10 화면 틀: 제목·장비 고르기 → 상태 띠(모든 탭 위에 늘 — Chk2Status, 스크롤로 안 보이면 위에 얇은 줄) → bench 정보 띠 →
 //   탭 운전 · HMI · 레시피 · 기록 · 설정(노트북 로컬 화면은 운전 · HMI · 기록, 주소 ?tab= 에 남김) + 오른쪽 끝 '상세 보기' 토글.
 //   레시피 편집 중 저장 안 한 변경이 있으면 탭·장비를 바꿀 때 확인창.
 // HMI 탭 = Chk2Hmi(계통도). 잠금(lockOf — 버튼에 자물쇠 + 이유): 로그인 끊김 → 권한(웹 perms·로컬은 hello.commandKinds) → bench(runMode bench·writesAllowed false
-//   면 묶음 commands[].benchOk 가 참인 명령만 — 옛 묶음이라 benchOk 가 없으면 전부) → 정지 쪽(연결 또는 웹 온라인이면 됨) →
+//   면 묶음 commands[].benchOk 가 참인 명령만 — 옛 묶음이라 benchOk 가 없으면 전부) → 정지 쪽(노트북은 늘, 웹은 STOP·ALL STOP 은 늘·나머지는
+//   연결 또는 웹 온라인이면 됨) →
 //   결과 기다리는 중 → 장비 끊김 → PLC 값 오래됨(PLC 버튼·히터 목표·켜기·끄기·리셋).
 // hello 를 받기 전에는 '장비 정보를 읽는 중…' 자리표시, v2 프로그램이 붙은 적 없는 장비는 연결 대기 카드(레시피·기록만).
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { chkDeviceChoice, showEquipment } from "@/lib/ops2/display";
 import { Code2, Cloud, CloudOff, Laptop, Lock, LockOpen, LogIn, WifiOff } from "lucide-react";
 import Chk2Hmi from "./Chk2Hmi";
@@ -31,7 +34,8 @@ import Chk2Manual from "./Chk2Manual";
 import { FS, Btn, Card, ConfirmDialog, InfoBand, Issue, Notices, SimpleConfirm, Tabs, TipLayer, type Ask, type Notice } from "./kit";
 import { AUTO_RESYNC_CODE } from "@/lib/ops2/configDrift";
 import { stepName } from "@/lib/ops2/chk/terms";
-import { STALE_SEC_DEFAULT, STOP_KINDS, paramValue, plcFresh } from "./logic";
+import { HELD_STOP_KINDS, HELD_STOP_TEXT } from "@/lib/ops2/chk/commandRules";
+import { STALE_SEC_DEFAULT, STOP_KINDS, offPendingText, paramValue, plcFresh } from "./logic";
 import { reasonLabel } from "./types";
 import { useChk2, type Chk2Mode } from "./useChk2";
 import { Chk2ModeContext, useDetailPref } from "./mode";
@@ -46,7 +50,9 @@ const LOST_MS = 10_000;
 const SKEW_WARN_MS = 3_000;
 const PLC_PENDING_MS = 10_000;     // PLC 버튼 "전환 중" 최대
 const OK_NOTICE_MS = 6_000;
-const BASE_SEEN_KEY = "vanam-process:chk2-base-auto-seen";      // 설정 기준 자동 생성 안내를 닫은 사건 id(W-23 F)
+const EV_SEEN_KEY = "vanam-process:chk2-base-auto-seen";        // 닫은 사건 알림의 id(W-23 F 설정 기준, W-30 보완 27 전달되지 않은 조작)
+const EV_NOTICE_MS = 10 * 60_000;                                // 사건을 화면 알림으로 보이는 시간
+const EV_NOTICE_MAX = 3;
 const PLC_KINDS = new Set(["PLC_BUTTON", "HEATER_SV", "HEATER_ON", "HEATER_OFF", "HEATER_RESET"]);   // PLC 값이 있어야 하는 명령
 
 const SEND_ERROR: Record<string, string> = {
@@ -241,15 +247,21 @@ export function Chk2Device({ equipment, dirtyRef, mode: screen = "web" }: {
     if (local && operate(kind) && !unlocked) return "조작 잠김 · 위의 [잠금 풀기]를 누르세요";
     if (!perms.canOperate || !perms.kinds.includes(kind)) return "권한 없음 · 장비 담당자·관리자만 조작합니다";
     if (bench && !benchOk(kind)) return "읽기 전용이라 잠김";
-    if (STOP_KINDS.includes(kind)) return connected || webOnline ? null : "장비 끊김";
+    if (STOP_KINDS.includes(kind)) return local || connected || webOnline || HELD_STOP_KINDS.includes(kind) ? null : "장비 끊김";
     if (inflight[key] || (holdUntil[key] ?? 0) > now) return "결과를 기다리는 중";
     if (!connected) return local && !d.streamUp ? "노트북 프로그램 연결 끊김" : "장비 끊김";
     if (PLC_KINDS.has(kind) && !plcOk) return "PLC 값이 오래됨";
     return null;
   };
   const lock = (kind: string) => lockOf(kind);
+  const canStop = !lockOf("ALL_STOP");
+  const offPending = offPendingText(st?.offPending, connected);
   const canKey = (kind: string, key: string) => !lockOf(kind, key);
   const cancel = useCallback(() => setAsk(null), []);
+  // 장비가 끊긴 때의 정지 — 웹이 맡아 두었다가 돌아오면 보낸다는 것을 확인창에서 먼저 알린다
+  const away = !local && !connected && !webOnline;
+  const shownAsk = useMemo(() => (ask && away && HELD_STOP_KINDS.includes(ask.kind)
+    ? { ...ask, lines: [HELD_STOP_TEXT, ...(ask.lines ?? [])] } : ask), [ask, away]);
 
   // PLC "전환 중" — 바라는 값이 아직 아니고 10 s 안
   const pending = Object.fromEntries(
@@ -259,22 +271,31 @@ export function Chk2Device({ equipment, dirtyRef, mode: screen = "web" }: {
       .map(([t, p]) => [t, p.want]),
   );
 
-  // 설정 기준 자동 생성(W-23 F — 프로그램 판이 바뀜) 화면 안내 한 번: 10분 안에 온 그 사건을 닫을 때까지(닫으면 이 브라우저에서 다시 안 보임)
-  const [baseSeen, setBaseSeen] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem(BASE_SEEN_KEY) ?? "[]"); } catch { return []; }
+  // 사건 알림 — 10분 안에 온 것을 닫을 때까지(닫으면 이 브라우저에서 다시 안 보임)
+  const [evSeen, setEvSeen] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(EV_SEEN_KEY) ?? "[]"); } catch { return []; }
   });
-  const seenBase = (id: string) => {
-    const next = [...baseSeen, id].slice(-20);
-    setBaseSeen(next);
-    try { localStorage.setItem(BASE_SEEN_KEY, JSON.stringify(next)); } catch { /* 저장 못 해도 이번 화면에서는 닫힘 */ }
+  const closeEv = (id: string) => {
+    const next = [...evSeen, id].slice(-50);
+    setEvSeen(next);
+    try { localStorage.setItem(EV_SEEN_KEY, JSON.stringify(next)); } catch { /* 저장 못 해도 이번 화면에서는 닫힘 */ }
   };
+  const eventNotices: Notice[] = [];
+  // 설정 기준 자동 생성(W-23 F — 프로그램 판이 바뀜) 화면 안내 한 번
   const baseEv = [...d.feed].reverse().find((x) => x.type === "event" && x.data.code === AUTO_RESYNC_CODE);
-  const baseNotice: Notice | null = baseEv && !baseSeen.includes(baseEv.id) && now - Date.parse(baseEv.ts) < 10 * 60_000
-    ? { id: baseEv.id, tone: "warn", at: Date.parse(baseEv.ts), title: "설정 기준을 다시 만들었습니다",
-        text: "프로그램이 새 판으로 바뀌어 노트북 프로그램 설정으로 다시 만들었습니다." }
-    : null;
-  const notify = (n: Omit<Notice, "id" | "at">) =>
-    setNotices((l) => [{ ...n, id: `${Date.now()}-${Math.random()}`, at: Date.now() }, ...l].slice(0, 4));
+  if (baseEv && !evSeen.includes(baseEv.id) && now - Date.parse(baseEv.ts) < EV_NOTICE_MS) {
+    eventNotices.push({ id: baseEv.id, tone: "warn", at: Date.parse(baseEv.ts), title: "설정 기준을 다시 만들었습니다",
+      text: "프로그램이 새 판으로 바뀌어 노트북 프로그램 설정으로 다시 만들었습니다." });
+  }
+  // 받음으로 끝난 조작·적용한 설정이 장비에 가지 않음(W-30 보완 27) — 장비 글 "무슨 일: 어떤 조작 (왜) · 할 일" 그대로, 새것부터 셋. ts 는 장비 시계
+  const undelivered = d.feed.filter((x) => x.type === "event" && x.data.code === "COMMAND_WRITE_FAILED" && !evSeen.includes(x.id)
+    && now + d.offsetMs + skew - Date.parse(x.ts) < EV_NOTICE_MS).slice(-EV_NOTICE_MAX).reverse();
+  for (const e of undelivered) {
+    const [title, ...rest] = String(e.data.message ?? "").split(": ");
+    eventNotices.push({ id: e.id, tone: "warn", at: Date.parse(e.ts), title, text: rest.join(": ") });
+  }
+  const notify = (n: Omit<Notice, "id" | "at">, id = `${Date.now()}-${Math.random()}`) =>
+    setNotices((l) => [{ ...n, id, at: Date.now() }, ...l].slice(0, 4));
 
   /** 거부 글(W-21) — 건너뛰기·일시정지가 늦었으면 지금 단계로 말한다. 평소 보기에는 블록 번호·판을 쓰지 않는다(상세 보기에서만) */
   const rejectText = (kind: string, code: string | null, det: string | null): string => {
@@ -298,23 +319,33 @@ export function Chk2Device({ equipment, dirtyRef, mode: screen = "web" }: {
       setPlcPending((m) => ({ ...m, [p.target]: { want: p.want, at: Date.now() } }));
     }
     const what = `${a.label}${a.detail ? ` ${a.detail}` : ""}`;
-    const r = await d.send(a.kind, a.args ?? {}, what.slice(0, 200));
+    const waitId = `${Date.now()}-${Math.random()}`;                 // 정지의 '기다리는 중' 알림 — 끝 결과가 나오면 바꾼다
+    const r = await d.send(a.kind, a.args ?? {}, what.slice(0, 200), (w) => notify({ tone: "warn",
+      title: `${what}: ${w.body.offline ? HELD_STOP_TEXT : "결과를 기다리는 중"}`,
+      text: w.body.offline ? "웹이 정지 명령을 맡아 두었습니다. 급하면 장비에서 직접 정지하세요." : undefined }, waitId));
+    setNotices((l) => l.filter((n) => n.id !== waitId));
     setInflight((m) => {
       const next = { ...m };
       if ((next[key] = (next[key] ?? 1) - 1) <= 0) delete next[key];
       return next;
     });
     const b = r.body;
+    const held = HELD_STOP_KINDS.includes(a.kind);                   // STOP·ALL STOP — 닿지 않았으면 장비를 보라고 알린다
     if (r.ok && b.status === "accepted" && HOLD_KINDS.includes(a.kind)) setHoldUntil((m) => ({ ...m, [key]: Date.now() + HOLD_MS }));
     if (!r.ok) {
       notify({ tone: "bad", title: `${what}: 보낼 수 없었음`,
-               text: `${SEND_ERROR[b.error ?? ""] ?? b.error ?? `HTTP ${r.status}`}${b.detail ? ` · ${b.detail}` : ""}` });
+               text: `${local && b.error === "network" ? "노트북 프로그램에 닿지 않음" : SEND_ERROR[b.error ?? ""] ?? b.error ?? `HTTP ${r.status}`}${
+                 b.detail ? ` · ${b.detail}` : ""}${held ? " · 장비를 직접 확인하세요" : ""}` });
     } else if (b.status === "accepted") {
       notify({ tone: "ok", title: `${what}: 장비가 받음` });
     } else if (b.status === "rejected") {
       notify({ tone: "bad", title: `${what}: 거부`, text: rejectText(a.kind, b.reasonCode ?? null, b.detail ?? null) });
+    } else if (b.status === "expired" && held) {
+      notify({ tone: "bad", title: `${what}: 실행하지 않음`, text: "장비가 30초 안에 돌아오지 않았습니다. 장비를 직접 확인하세요." });
     } else if (b.status === "expired") {
       notify({ tone: "warn", title: `${what}: 만료`, text: reasonLabel(d.bundle, b.reasonCode) });
+    } else if (held && !local) {
+      notify({ tone: "bad", title: `${what}: 결과를 받지 못했습니다`, text: "장비에 닿았는지 알 수 없습니다. 장비를 직접 확인하세요." });
     } else {
       notify({ tone: "warn", title: `${what}: 결과를 기다리는 중`,
                text: "10 s 안에 결과가 오지 않았습니다. 기록 탭의 조작 기록에서 확인하세요." });
@@ -472,13 +503,18 @@ export function Chk2Device({ equipment, dirtyRef, mode: screen = "web" }: {
         </>
       )}
 
+      {/* 끄기를 보냈지만 꺼진 것을 확인하지 못한 출력(W-30 보완 1) — 모든 탭 위. 끊긴 뒤에도 마지막으로 받은 것을 남긴다 */}
+      {offPending && <Issue level="alarm"><b>{offPending}</b></Issue>}
       {bench && (
         <InfoBand icon={<Lock size={15} />}>
           읽기 전용입니다. 값은 실제 장비에서 읽고, 장비로 보내는 버튼은 잠겨 있습니다.
         </InfoBand>
       )}
       {local && !d.streamUp && d.streamEver && (
-        <Issue level="alarm"><b>노트북 프로그램 연결 끊김</b>. 지금 값은 알 수 없어 표시하지 않으며, 다시 붙는 중이라 조작이 잠겼습니다.</Issue>
+        <Issue level="alarm">
+          <b>노트북 프로그램 연결 끊김</b>. 지금 값은 알 수 없어 표시하지 않으며, 다시 붙는 중이라 조작이 잠겼습니다.
+          {canStop && " 정지 버튼은 누를 수 있습니다."}
+        </Issue>
       )}
       {d.authLost && <Issue level="alarm">로그인이 끊겼습니다. 새로고침하세요. 조작이 잠겼습니다.</Issue>}
       {/* 노트북 화면이 프로그램과 끊겼을 때는 위 띠 한 줄만(W-24 B2 — hello 를 못 읽은 '닿지 않습니다' 는 같은 일이라 겹쳐 내지 않는다) */}
@@ -490,11 +526,12 @@ export function Chk2Device({ equipment, dirtyRef, mode: screen = "web" }: {
       {d.state && !connected && (!local || d.streamUp) && (
         <Issue level="alarm">
           <b>장비 끊김{lostCs.since ? ` · ${lostCs.since}부터` : <> <span className="inline-block min-w-[2ch] text-right tabular-nums">{ageSec}</span>초</>}</b>. 지금 값은 알 수 없어 표시하지 않으며 조작이 잠겼습니다.
-          {webOnline && perms?.canOperate && " 웹은 장비와 이어져 있어 정지 명령은 보낼 수 있습니다."}
+          {canStop && (local ? " 정지 버튼은 누를 수 있습니다." : webOnline ? " 웹은 장비와 이어져 있어 정지 명령은 보낼 수 있습니다."
+            : " STOP·ALL STOP 은 누를 수 있고, 장비가 30초 안에 돌아오면 실행합니다.")}
         </Issue>
       )}
-      <Float><Notices list={baseNotice ? [baseNotice, ...notices] : notices}
-        onClose={(id) => (id === baseNotice?.id ? seenBase(id) : setNotices((l) => l.filter((n) => n.id !== id)))} /></Float>
+      <Float><Notices list={[...eventNotices, ...notices]}
+        onClose={(id) => (eventNotices.some((n) => n.id === id) ? closeEv(id) : setNotices((l) => l.filter((n) => n.id !== id)))} /></Float>
 
       <Tabs tabs={shownTabs} value={curTab} onChange={(t) => goTab(t)} right={detailBtn} wrap />
 
@@ -564,7 +601,7 @@ export function Chk2Device({ equipment, dirtyRef, mode: screen = "web" }: {
             onCancel={() => setTabTo(null)}
             onOk={() => { dirtyRef.current = false; const t = tabTo; setTabTo(null); goTab(t, true); }} />
         )}
-        <ConfirmDialog ask={ask} onOk={run} onCancel={cancel} />
+        <ConfirmDialog ask={shownAsk} onOk={run} onCancel={cancel} />
         <TipLayer />
       </Float>
     </Chk2ModeContext.Provider>
