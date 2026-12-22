@@ -27,6 +27,21 @@ export function canRunCommand(actor: Actor, equipment: string, cmdRole: unknown,
   return false;
 }
 
+/** 설정 적용·되돌리기 — 명령 목록(kinds)에 넣지 않고 설정 화면이 따로 다룬다 */
+export const CONFIG_KINDS: readonly string[] = ["CONFIG_APPLY", "CONFIG_ROLLBACK"];
+
+/** 이 사람이 웹에서 낼 수 있는 명령 kind 목록(순수 함수 — 서버 permsOf 와 화면 검사 스크립트가 같이 쓴다).
+ *  묶음 commands 중 sources 에 web 이 있고 role 이 맞는 것, 설정 적용·되돌리기 제외. operators 는 그 사람의 담당 기준 장비 ID 목록 */
+export function commandKindsFor(actor: Actor, equipment: string, bundle: unknown, operators: readonly string[]): string[] {
+  const list = (bundle as { commands?: unknown } | null)?.commands;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((c): c is { kind: string; role?: unknown; sources?: unknown } => !!c && typeof c === "object" && typeof (c as { kind?: unknown }).kind === "string")
+    .filter((c) => !CONFIG_KINDS.includes(c.kind) && Array.isArray(c.sources) && c.sources.includes("web"))
+    .filter((c) => canRunCommand(actor, equipment, c.role, operators))
+    .map((c) => c.kind);
+}
+
 /** 레시피 저장·고치기·지우기 — 관리자 또는 그 장비 담당자(보기는 누구나) */
 export function canEditRecipes(actor: Actor, equipment: string, operators: readonly string[]): boolean {
   return isAdminRole(actor.role) || isOperatorOf(actor, equipment, operators);

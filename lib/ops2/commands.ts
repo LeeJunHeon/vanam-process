@@ -17,7 +17,7 @@ export function isOnline(d: { holderInstance: string | null; lastSeenAt: Date | 
 
 /** 설정 명령 — 일반 명령 API 로는 내지 않는다. 설정은 웹(ops2_config_version)이 값의 원본이라
  *  W-5 의 설정 경로가 버전 행과 명령을 같이 만든다. */
-export const CONFIG_KINDS: readonly string[] = ["CONFIG_APPLY", "CONFIG_ROLLBACK"];
+export { CONFIG_KINDS } from "@/lib/ops2/perm";
 
 /** 웹 설정 묶음 commands[] 한 항목(필요한 것만) */
 export type CommandDef = { kind: string; role?: unknown; sources?: unknown; args?: unknown };

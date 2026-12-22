@@ -2,8 +2,7 @@
 // hello·schema·stream 은 로컬과 같은 칸, 웹에서만 아는 것(연결·권한)은 hello.web 에.
 import type { Session } from "next-auth";
 import { ops2Db } from "@/lib/ops2/db";
-import { CONFIG_KINDS, webCommandDef, type CommandDef } from "@/lib/ops2/commands";
-import { canRunCommand, isAdminRole, isOperatorOf, operatorEquipments, type Actor } from "@/lib/ops2/perm";
+import { commandKindsFor, isAdminRole, isOperatorOf, operatorEquipments, type Actor } from "@/lib/ops2/perm";
 
 export function actorOf(session: Session): Actor {
   const u = session.user;
@@ -26,15 +25,11 @@ export async function deviceBundle(webSchemaHash: string | null): Promise<Record
 
 export type Perms = { canOperate: boolean; isAdmin: boolean; kinds: string[] };
 
-/** 이 사람의 권한 — kinds 는 묶음 commands 중 sources 에 web 이 있고 role 이 맞는 것(설정 명령 제외) */
+/** 이 사람의 권한 — kinds 는 perm.commandKindsFor(묶음 commands 중 sources 에 web 이 있고 role 이 맞는 것, 설정 적용·되돌리기 제외) */
 export async function permsOf(actor: Actor, equipment: string, bundle: Record<string, unknown> | null): Promise<Perms> {
   const ops = await operatorEquipments(ops2Db, actor.employeeId);
   const isAdmin = isAdminRole(actor.role);
-  const list = Array.isArray(bundle?.commands) ? (bundle.commands as CommandDef[]) : [];
-  const kinds = list
-    .filter((c) => c && typeof c.kind === "string" && !CONFIG_KINDS.includes(c.kind) && webCommandDef(bundle, c.kind))
-    .filter((c) => canRunCommand(actor, equipment, c.role, ops))
-    .map((c) => c.kind);
+  const kinds = commandKindsFor(actor, equipment, bundle, ops);
   return { canOperate: isAdmin || isOperatorOf(actor, equipment, ops), isAdmin, kinds };
 }
 
