@@ -18,6 +18,8 @@ import { ConnLabel } from "@/components/ops2/chk/Chk2Status";
 import { kindOf, pressureTargetCol } from "@/components/ops2/chk/runview";
 import { ALERT_KEEP, alertLines, reasonText } from "@/components/ops2/chk/logView";
 import { CH12_DEVICE_NAME, Ch12Area, type Ch12Report, type DashAlert } from "@/components/ops2/ch12/Ch12Dash";
+import { InlineBox, useInlineId, type InlineReport } from "@/components/ops2/inline/InlineDash";
+import { INLINE_NAME } from "@/lib/ops2/inline/ids";
 import { RUN_RESULT, type StateData } from "@/components/ops2/chk/types";
 import { fieldText, runTitle } from "@/components/ops2/chk/text";
 import { MODE_NAME, fieldName, stepName } from "@/lib/ops2/chk/terms";
@@ -33,8 +35,9 @@ const OTHERS: Unit[] = [
   { key: "rayvac", name: "Rayvac ALD", state: "미연결", page: "equipRayvac" },
   { key: "ncd", name: "NCD ALD", state: "미연결", page: "equipNcd" },
   { key: "evap", name: "Evaporator", state: "미연결", page: "equipEvap" },
-  { key: "inline", name: "In-Line Sputter", state: "미연결", page: "equipInline" },
 ];
+// In-Line Sputter 는 연동됨 — 작은 박스 자리에 실제 상태(InlineBox, 장비가 없으면 '미연결')
+const INLINE_UNIT: Unit = { key: "inline", name: INLINE_NAME, state: "미연결", page: "equipInline" };
 const LOST_MS = 10_000;
 const REDRAW_MS = 2_000;
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -216,10 +219,10 @@ function RecentCard({ items, alarms, onNavigate }: { items: DashAlert[]; alarms:
   );
 }
 
-function SmallBox({ u, onNavigate }: { u: Unit; onNavigate?: (p: EquipPage) => void }) {
+function SmallBox({ u, onNavigate, note = "연동 예정" }: { u: Unit; onNavigate?: (p: EquipPage) => void; note?: string }) {
   return (
     <Card className="flex flex-col gap-2" tight title={<span className="truncate">{u.name}</span>}>
-      <p className={`flex flex-wrap items-center gap-1.5 ${FS.small} text-[#8A929D]`}><Chip>{u.state}</Chip> 연동 예정</p>
+      <p className={`flex flex-wrap items-center gap-1.5 ${FS.small} text-[#8A929D]`}><Chip>{u.state}</Chip> {note}</p>
       <div className="mt-auto border-t border-[#E3E6EA] pt-2">
         <Btn size="sm" kind="ghost" onClick={() => onNavigate?.(u.page)}>열기</Btn>
       </div>
@@ -264,6 +267,10 @@ function useCh12Id(): string | null {
 export default function OpsDashboardPage({ onNavigate }: { onNavigate?: (p: EquipPage) => void }) {
   const chkId = useChkId();
   const ch12Id = useCh12Id();
+  const inlineId = useInlineId();
+  const [inl, setInl] = useState<InlineReport | null>(null);
+  const onInline = useCallback((r: InlineReport) => setInl(r), []);
+  const inlineState: EquipState = inlineId && inl ? inl.state : "미연결";
   const [chk, setChk] = useState<{ state: EquipState; online: boolean }>({ state: "미연결", online: false });
   const onState = useMemo(() => (s: EquipState, online: boolean) => setChk((x) => (x.state === s && x.online === online ? x : { state: s, online })), []);
   const [chkAl, setChkAl] = useState<{ items: DashAlert[]; alarms: string[] }>({ items: [], alarms: [] });
@@ -272,14 +279,15 @@ export default function OpsDashboardPage({ onNavigate }: { onNavigate?: (p: Equi
   const onCh12 = useCallback((r: Ch12Report) => setCh12(r), []);
   // 세는 단위는 지금 그대로(CH1·CH2·LoadLock 셋 + CHK 하나 + 나머지 넷) — 챔버12 장비가 없거나 끊기면 셋 다 미연결
   const ch12Units: EquipState[] = ch12Id && ch12 ? [ch12.units.ch1, ch12.units.ch2, ch12.units.ll] : ["미연결", "미연결", "미연결"];
-  const units: EquipState[] = [...ch12Units, ...OTHERS.map((u) => u.state)];
+  const units: EquipState[] = [...ch12Units, ...OTHERS.map((u) => u.state), inlineState];
   const counts = { 가동: 0, 대기: 0, 경고: 0, 오류: 0, 미연결: 0 } as Record<EquipState, number>;
   for (const u of units) counts[u] += 1;
   counts[chk.state] += 1;
   const total = units.length + 1;
-  const online = (chk.online ? 1 : 0) + (ch12Id && ch12?.online ? ch12Units.length : 0);
+  const online = (chk.online ? 1 : 0) + (ch12Id && ch12?.online ? ch12Units.length : 0) + (inlineId && inl?.online ? 1 : 0);
   const items = [...chkAl.items, ...(ch12Id && ch12 ? ch12.alerts : [])].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)).slice(0, ALERT_KEEP);
-  const alarms = [...chkAl.alarms, ...(ch12Id && ch12 ? ch12.alarms.map((a) => `${CH12_DEVICE_NAME} ${a}`) : [])];
+  const alarms = [...chkAl.alarms, ...(ch12Id && ch12 ? ch12.alarms.map((a) => `${CH12_DEVICE_NAME} ${a}`) : []),
+    ...(inlineId && inl ? inl.alarms.map((a) => `${INLINE_NAME} ${a}`) : [])];
   return (
     <div className="@container/dash min-h-full bg-[#EEF0F3] p-3 text-[#1B1F24] sm:p-5">
       <div className="grid grid-cols-1 gap-3 @min-[1200px]/dash:grid-cols-12">
@@ -309,6 +317,8 @@ export default function OpsDashboardPage({ onNavigate }: { onNavigate?: (p: Equi
             </Card>}
         <div className="grid grid-cols-1 gap-3 @min-[420px]/dash:grid-cols-2 @min-[900px]/dash:grid-cols-4 @min-[1200px]/dash:col-span-8">
           {OTHERS.map((u) => <SmallBox key={u.key} u={u} onNavigate={onNavigate} />)}
+          {inlineId ? <InlineBox id={inlineId} onOpen={() => onNavigate?.("equipInline")} onReport={onInline} />
+            : <SmallBox u={INLINE_UNIT} onNavigate={onNavigate} note={inlineId === "" ? "등록된 장비 없음" : "장비 목록을 읽는 중…"} />}
         </div>
       </div>
     </div>
